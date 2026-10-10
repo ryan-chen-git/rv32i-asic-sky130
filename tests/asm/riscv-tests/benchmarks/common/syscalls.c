@@ -9,11 +9,13 @@
 #include "util.h"
 
 #define SYS_write 64
+#define HTIF_DEV_CONSOLE 1
+#define HTIF_CONSOLE_CMD_PUTC 1
 
 #undef strcmp
 
-extern volatile uint64_t tohost;
-extern volatile uint64_t fromhost;
+volatile uint64_t tohost __attribute__ ((section (".tohost")));
+volatile uint64_t fromhost __attribute__ ((section (".tohost")));
 
 static uintptr_t syscall(uintptr_t which, uint64_t arg0, uint64_t arg1, uint64_t arg2)
 {
@@ -76,7 +78,9 @@ void abort()
 
 void printstr(const char* s)
 {
-  syscall(SYS_write, 1, (uintptr_t)s, strlen(s));
+  while (*s) {
+    syscall(SYS_write, HTIF_DEV_CONSOLE, (uintptr_t)s++, HTIF_CONSOLE_CMD_PUTC);
+  }
 }
 
 void __attribute__((weak)) thread_entry(int cid, int nc)
@@ -115,7 +119,7 @@ void _init(int cid, int nc)
   char* pbuf = buf;
   for (int i = 0; i < NUM_COUNTERS; i++)
     if (counters[i])
-      pbuf += sprintf(pbuf, "%s = %d\n", counter_names[i], counters[i]);
+      pbuf += sprintf(pbuf, "%s = %lu\n", counter_names[i], counters[i]);
   if (pbuf != buf)
     printstr(buf);
 
@@ -125,16 +129,9 @@ void _init(int cid, int nc)
 #undef putchar
 int putchar(int ch)
 {
-  static __thread char buf[64] __attribute__((aligned(64)));
-  static __thread int buflen = 0;
+  char c = ch;
 
-  buf[buflen++] = ch;
-
-  if (ch == '\n' || buflen == sizeof(buf))
-  {
-    syscall(SYS_write, 1, (uintptr_t)buf, buflen);
-    buflen = 0;
-  }
+  syscall(SYS_write, HTIF_DEV_CONSOLE, (uintptr_t)&c, HTIF_CONSOLE_CMD_PUTC);
 
   return 0;
 }
@@ -381,7 +378,21 @@ void* memcpy(void* dest, const void* src, size_t len)
   if ((((uintptr_t)dest | (uintptr_t)src | len) & (sizeof(uintptr_t)-1)) == 0) {
     const uintptr_t* s = src;
     uintptr_t *d = dest;
-    while (d < (uintptr_t*)(dest + len))
+    uintptr_t *end = dest + len;
+    while (d + 8 < end) {
+      uintptr_t reg[8] = {s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]};
+      d[0] = reg[0];
+      d[1] = reg[1];
+      d[2] = reg[2];
+      d[3] = reg[3];
+      d[4] = reg[4];
+      d[5] = reg[5];
+      d[6] = reg[6];
+      d[7] = reg[7];
+      d += 8;
+      s += 8;
+    }
+    while (d < end)
       *d++ = *s++;
   } else {
     const char* s = src;

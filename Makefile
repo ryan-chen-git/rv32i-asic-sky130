@@ -103,6 +103,7 @@ asm_tests = \
 	jalr   \
 	lb     \
 	lbu    \
+	ld_st  \
 	lh     \
 	lhu    \
 	lui    \
@@ -122,6 +123,7 @@ asm_tests = \
 	sra    \
 	srli   \
 	srl    \
+	st_ld  \
 	sub    \
 	sw     \
 	xori   \
@@ -143,6 +145,8 @@ bmark_tests = \
 
 seed = $(shell date +%s)
 exec_simv = $(simv) -q +ntb_random_seed_automatic
+# Record code coverage for each test under its own name in simv.vdb
+cov_flags = -cm line+cond+fsm+tgl+branch -cm_name $(basename $(notdir $@))
 
 #--------------------------------------------------------------------
 # Run
@@ -153,43 +157,43 @@ bmark_short_tests_out = $(foreach test, $(bmark_tests), $(bmark_short_output_dir
 
 $(asm_output_dir)/%.out: $(tests_asm_dir)/%.hex $(simv)
 	mkdir -p $(asm_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
 
 $(asm_output_dir)/%.vcd: $(tests_asm_dir)/%.hex  $(simv)
 	mkdir -p $(asm_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +vcdfile=$@ +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdfile=$@ +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 
 $(asm_output_dir)/%.vpd: $(tests_asm_dir)/%.hex  $(simv)
 	mkdir -p $(asm_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +vcdplusfile=$@ +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdplusfile=$@ +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 	"$(VPD2FSDB)" $@ -o $(patsubst %.vpd,%.fsdb,$@)
 	@echo "FSDB generated: $(patsubst %.vpd,%.fsdb,$@)"
 
 $(bmark_output_dir)/%.out: $(tests_bmark_dir)/%.hex $(simv)
 	mkdir -p $(bmark_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
 
 $(bmark_output_dir)/%.vcd: $(tests_bmark_dir)/%.hex  $(simv)
 	mkdir -p $(bmark_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +vcdfile=$@ +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdfile=$@ +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 
 $(bmark_output_dir)/%.vpd: $(tests_bmark_dir)/%.hex  $(simv)
 	mkdir -p $(bmark_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +vcdplusfile=$@ +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdplusfile=$@ +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 	"$(VPD2FSDB)" $@ -o $(patsubst %.vpd,%.fsdb,$@)
 	@echo "FSDB generated: $(patsubst %.vpd,%.fsdb,$@)"
 
 $(bmark_short_output_dir)/%.out: $(tests_bmark_dir)/%.hex $(simv)
 	mkdir -p $(bmark_short_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
 
 $(bmark_short_output_dir)/%.vcd: $(tests_bmark_dir)/%.hex  $(simv)
 	mkdir -p $(bmark_short_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +vcdfile=$@ +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdfile=$@ +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 
 $(bmark_short_output_dir)/%.vpd: $(tests_bmark_dir)/%.hex  $(simv)
 	mkdir -p $(bmark_short_output_dir)
-	cd $(sim_dir) && $(exec_simv)  +verbose +vcdplusfile=$@ +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdplusfile=$@ +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 	"$(VPD2FSDB)" $@ -o $(patsubst %.vpd,%.fsdb,$@)
 	@echo "FSDB generated: $(patsubst %.vpd,%.fsdb,$@)"
 

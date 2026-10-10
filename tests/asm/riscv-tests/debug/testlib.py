@@ -9,15 +9,21 @@ import sys
 import tempfile
 import time
 import traceback
-import pipes
 
+from datetime import datetime
+
+import tty
 import pexpect
+import yaml
 
 print_log_names = False
 real_stdout = sys.stdout
 
 # Note that gdb comes with its own testsuite. I was unable to figure out how to
 # run that testsuite against the spike simulator.
+
+class TestLibError(Exception):
+    pass
 
 def find_file(path):
     for directory in (os.getcwd(), os.path.dirname(__file__)):
@@ -29,8 +35,16 @@ def find_file(path):
             return relpath
     return None
 
+class CompileError(Exception):
+    def __init__(self, stdout, stderr):
+        super().__init__()
+        self.stdout = stdout
+        self.stderr = stderr
+
+gcc_cmd = None
 def compile(args): # pylint: disable=redefined-builtin
-    cmd = ["riscv64-unknown-elf-gcc", "-g"]
+    cmd = [gcc_cmd]
+    cmd.append("-g")
     for arg in args:
         found = find_file(arg)
         if found:
@@ -39,22 +53,24 @@ def compile(args): # pylint: disable=redefined-builtin
             cmd.append(arg)
     header("Compile")
     print("+", " ".join(cmd))
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE)
-    stdout, stderr = process.communicate()
-    if process.returncode:
-        print(stdout, end=" ")
-        print(stderr, end=" ")
-        header("")
-        raise Exception("Compile failed!")
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as process:
+        stdout, stderr = process.communicate()
+        if process.returncode:
+            print(stdout.decode('ascii'), end=" ")
+            print(stderr.decode('ascii'), end=" ")
+            header("")
+            raise CompileError(stdout, stderr)
 
 class Spike:
     # pylint: disable=too-many-instance-attributes
     # pylint: disable=too-many-locals
+    # pylint: disable=too-many-positional-arguments
     def __init__(self, target, halted=False, timeout=None, with_jtag_gdb=True,
             isa=None, progbufsize=None, dmi_rti=None, abstract_rti=None,
             support_hasel=True, support_abstract_csr=True,
-            support_haltgroups=True, vlen=128, elen=64, slen=128):
+            support_abstract_fpr=False, support_haltgroups=True,
+            support_abstractauto=True, vlen=128, elen=64, harts=None):
         """Launch spike. Return tuple of its process and the port it's running
         on."""
         self.process = None
@@ -63,71 +79,75 @@ class Spike:
         self.dmi_rti = dmi_rti
         self.abstract_rti = abstract_rti
         self.support_abstract_csr = support_abstract_csr
+        self.support_abstract_fpr = support_abstract_fpr
         self.support_hasel = support_hasel
         self.support_haltgroups = support_haltgroups
+        self.support_abstractauto = support_abstractauto
         self.vlen = vlen
         self.elen = elen
-        self.slen = slen
 
-        if target.harts:
-            harts = target.harts
-        else:
-            harts = [target]
+        self.harts = harts or target.harts or [target]
 
-        cmd = self.command(target, harts, halted, timeout, with_jtag_gdb)
-        self.infinite_loop = target.compile(harts[0],
+        cmd = self.command(target, halted, timeout, with_jtag_gdb)
+        self.infinite_loop = target.compile(self.harts[0],
                 "programs/checksum.c", "programs/tiny-malloc.c",
                 "programs/infinite_loop.S", "-DDEFINE_MALLOC", "-DDEFINE_FREE")
         cmd.append(self.infinite_loop)
+        # pylint: disable-next=consider-using-with
         self.logfile = tempfile.NamedTemporaryFile(prefix="spike-",
                 suffix=".log")
-        self.logname = self.logfile.name
+        logname = self.logfile.name
+        self.lognames = [logname]
         if print_log_names:
-            real_stdout.write("Temporary spike log: %s\n" % self.logname)
-        self.logfile.write(("+ %s\n" % " ".join(cmd)).encode())
+            real_stdout.write("Temporary spike log: {logname}\n")
+        self.logfile.write(("+ " + " ".join(cmd) + "\n").encode())
         self.logfile.flush()
+        # pylint: disable-next=consider-using-with
         self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE,
                 stdout=self.logfile, stderr=self.logfile)
 
         if with_jtag_gdb:
             self.port = None
             for _ in range(30):
-                m = re.search(r"Listening for remote bitbang connection on "
-                        r"port (\d+).", open(self.logname).read())
+                with open(logname, encoding='utf-8') as fd:
+                    m = re.search(r"Listening for remote bitbang connection on "
+                            r"port (\d+).", fd.read())
                 if m:
                     self.port = int(m.group(1))
                     os.environ['REMOTE_BITBANG_PORT'] = m.group(1)
                     break
                 time.sleep(0.11)
             if not self.port:
-                print_log(self.logname)
-                raise Exception("Didn't get spike message about bitbang "
+                print_log(logname)
+                raise TestLibError("Didn't get spike message about bitbang "
                         "connection")
 
     # pylint: disable=too-many-branches
-    def command(self, target, harts, halted, timeout, with_jtag_gdb):
-        # pylint: disable=no-self-use
+    def command(self, target, halted, timeout, with_jtag_gdb):
         if target.sim_cmd:
             cmd = shlex.split(target.sim_cmd)
         else:
             cmd = ["spike"]
 
-        cmd += ["-p%d" % len(harts)]
+        cmd += [f"-p{len(self.harts)}"]
 
-        assert len(set(t.xlen for t in harts)) == 1, \
+        assert len(set(t.xlen for t in self.harts)) == 1, \
                 "All spike harts must have the same XLEN"
 
         if self.isa:
             isa = self.isa
         else:
-            isa = "RV%dG" % harts[0].xlen
+            isa = f"RV{self.harts[0].xlen}G"
+
+        if 'V' in isa[2:]:
+            isa += f"_Zvl{self.vlen}b_Zve{self.elen}d"
 
         cmd += ["--isa", isa]
         cmd += ["--dm-auth"]
 
         if not self.progbufsize is None:
             cmd += ["--dm-progsize", str(self.progbufsize)]
-            cmd += ["--dm-sba", "32"]
+            cmd += ["--dm-sba", "64"]
 
         if not self.dmi_rti is None:
             cmd += ["--dmi-rti", str(self.dmi_rti)]
@@ -138,22 +158,24 @@ class Spike:
         if not self.support_abstract_csr:
             cmd.append("--dm-no-abstract-csr")
 
+        if not self.support_abstract_fpr:
+            cmd.append("--dm-no-abstract-fpr")
+
         if not self.support_hasel:
             cmd.append("--dm-no-hasel")
 
         if not self.support_haltgroups:
             cmd.append("--dm-no-halt-groups")
 
-        if 'V' in isa[2:]:
-            cmd.append("--varch=vlen:%d,elen:%d,slen:%d" % (self.vlen,
-                self.elen, self.slen))
+        if not self.support_abstractauto:
+            cmd.append("--dm-no-abstractauto")
 
-        assert len(set(t.ram for t in harts)) == 1, \
+        assert len(set(t.ram for t in self.harts)) == 1, \
                 "All spike harts must have the same RAM layout"
-        assert len(set(t.ram_size for t in harts)) == 1, \
+        assert len(set(t.ram_size for t in self.harts)) == 1, \
                 "All spike harts must have the same RAM layout"
-        os.environ['WORK_AREA'] = '0x%x' % harts[0].ram
-        cmd += ["-m0x%x:0x%x" % (harts[0].ram, harts[0].ram_size)]
+        os.environ['WORK_AREA'] = f'0x{self.harts[0].ram:x}'
+        cmd += [f"-m0x{self.harts[0].ram:x}:0x{self.harts[0].ram_size:x}"]
 
         if timeout:
             cmd = ["timeout", str(timeout)] + cmd
@@ -177,11 +199,59 @@ class Spike:
     def wait(self, *args, **kwargs):
         return self.process.wait(*args, **kwargs)
 
+class MultiSpike:
+    def __init__(self, spikes):
+        self.process = None
+
+        self.spikes = spikes
+        self.lognames = sum((spike.lognames for spike in spikes), [])
+        # pylint: disable-next=consider-using-with
+        self.logfile = tempfile.NamedTemporaryFile(prefix="daisychain-",
+                suffix=".log")
+        self.lognames.append(self.logfile.name)
+
+        # Now create the daisy-chain process.
+        cmd = ["./rbb_daisychain.py", "0"] + \
+            [str(spike.port) for spike in spikes]
+        self.logfile.write(f"+ {cmd}\n".encode())
+        self.logfile.flush()
+        # pylint: disable-next=consider-using-with
+        self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                stdout=self.logfile, stderr=self.logfile)
+
+        self.port = None
+        for _ in range(30):
+            with open(self.lognames[-1], encoding='utf=8') as fd:
+                m = re.search(r"Listening on port (\d+).", fd.read())
+            if m:
+                self.port = int(m.group(1))
+                break
+            time.sleep(0.11)
+        if not self.port:
+            print_log(self.lognames[-1])
+            raise TestLibError(
+                    "Didn't get daisy chain message about which port "
+                    "it's listening on.")
+
+        os.environ['REMOTE_BITBANG_HOST'] = 'localhost'
+        os.environ['REMOTE_BITBANG_PORT'] = str(self.port)
+
+    def __del__(self):
+        if self.process:
+            try:
+                self.process.kill()
+                self.process.wait()
+            except OSError:
+                pass
+
 class VcsSim:
+    # pylint: disable-next=consider-using-with
     logfile = tempfile.NamedTemporaryFile(prefix='simv', suffix='.log')
     logname = logfile.name
+    lognames = [logname]
 
-    def __init__(self, sim_cmd=None, debug=False, timeout=300):
+    def __init__(self, sim_cmd=None, debug=False, timeout=300,
+                 server_started=r"^Listening on port (\d+)$"):
         if sim_cmd:
             cmd = shlex.split(sim_cmd)
         else:
@@ -191,37 +261,39 @@ class VcsSim:
             cmd[0] = cmd[0] + "-debug"
             cmd += ["+vcdplusfile=output/gdbserver.vpd"]
 
-        logfile = open(self.logname, "w")
+        # pylint: disable-next=consider-using-with
+        logfile = open(self.logname, "w", encoding='utf-8')
         if print_log_names:
-            real_stdout.write("Temporary VCS log: %s\n" % self.logname)
-        logfile.write("+ %s\n" % " ".join(cmd))
+            real_stdout.write(f"Temporary VCS log: {self.logname}\n")
+        logfile.write("+ " + " ".join(cmd) + "\n")
         logfile.flush()
 
-        listenfile = open(self.logname, "r")
-        listenfile.seek(0, 2)
-        self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE,
-                stdout=logfile, stderr=logfile)
-        done = False
-        start = time.time()
-        while not done:
-            # Fail if VCS exits early
-            exit_code = self.process.poll()
-            if exit_code is not None:
-                raise RuntimeError('VCS simulator exited early with status %d'
-                                   % exit_code)
+        with open(self.logname, "r", encoding='utf-8') as listenfile:
+            listenfile.seek(0, 2)
+            # pylint: disable-next=consider-using-with
+            self.process = subprocess.Popen(cmd, stdin=subprocess.PIPE,
+                    stdout=logfile, stderr=logfile)
+            done = False
+            start = time.time()
+            while not done:
+                # Fail if VCS exits early
+                exit_code = self.process.poll()
+                if exit_code is not None:
+                    raise RuntimeError(
+                        f'VCS simulator exited early with status {exit_code}')
 
-            line = listenfile.readline()
-            if not line:
-                time.sleep(1)
-            match = re.match(r"^Listening on port (\d+)$", line)
-            if match:
-                done = True
-                self.port = int(match.group(1))
-                os.environ['JTAG_VPI_PORT'] = str(self.port)
+                line = listenfile.readline()
+                if not line:
+                    time.sleep(1)
+                match = re.match(server_started, line)
+                if match:
+                    done = True
+                    self.port = int(match.group(1))
+                    os.environ['JTAG_VPI_PORT'] = str(self.port)
 
-            if (time.time() - start) > timeout:
-                raise Exception("Timed out waiting for VCS to listen for JTAG "
-                        "vpi")
+                if (time.time() - start) > timeout:
+                    raise TestLibError(
+                        "Timed out waiting for VCS to listen for JTAG vpi")
 
     def __del__(self):
         try:
@@ -231,99 +303,130 @@ class VcsSim:
             pass
 
 class Openocd:
+    # pylint: disable=too-many-instance-attributes
+    # pylint: disable-next=consider-using-with
+    # pylint: disable=too-many-positional-arguments
+    # pylint: disable=consider-using-with
     logfile = tempfile.NamedTemporaryFile(prefix='openocd', suffix='.log')
     logname = logfile.name
 
-    def __init__(self, server_cmd=None, config=None, debug=False, timeout=60):
+    def __init__(self, server_cmd=None, config=None, debug=False, timeout=60,
+                 freertos=False, debug_openocd=False):
         self.timeout = timeout
+        self.debug_openocd = debug_openocd
+        self.command_count = 0
 
         if server_cmd:
             cmd = shlex.split(server_cmd)
         else:
             cmd = ["openocd"]
-            if debug:
-                cmd.append("-d")
 
         # This command needs to come before any config scripts on the command
         # line, since they are executed in order.
         cmd += [
             # Tell OpenOCD to bind gdb to an unused, ephemeral port.
-            "--command",
-            "gdb_port 0",
-            # Disable tcl and telnet servers, since they are unused and because
-            # the port numbers will conflict if multiple OpenOCD processes are
-            # running on the same server.
-            "--command",
-            "tcl_port disabled",
-            "--command",
-            "telnet_port disabled",
+            "--command", "gdb port 0",
+            # We create a socket for OpenOCD command line (TCL-RPC)
+            "--command", "tcl port 0",
+            # don't use telnet
+            "--command", "telnet port disabled",
         ]
 
         if config:
             self.config_file = find_file(config)
             if self.config_file is None:
                 print("Unable to read file", config)
-                exit(1)
+                sys.exit(1)
 
             cmd += ["-f", self.config_file]
+
         if debug:
             cmd.append("-d")
 
+        extra_env = {}
+        if freertos:
+            extra_env['USE_FREERTOS'] = "1"
+        else:
+            extra_env['USE_FREERTOS'] = "0"
+
+        # pylint: disable-next=consider-using-with
         raw_logfile = open(Openocd.logname, "wb")
+        # pylint: disable-next=consider-using-with
+        self.read_log_fd = open(Openocd.logname, "rb")
+        self.log_buf = b""
         try:
+            # pylint: disable-next=consider-using-with
             spike_dasm = subprocess.Popen("spike-dasm", stdin=subprocess.PIPE,
                     stdout=raw_logfile, stderr=raw_logfile)
             logfile = spike_dasm.stdin
         except FileNotFoundError:
             logfile = raw_logfile
         if print_log_names:
-            real_stdout.write("Temporary OpenOCD log: %s\n" % Openocd.logname)
+            real_stdout.write(f"Temporary OpenOCD log: {Openocd.logname}\n")
         env_entries = ("REMOTE_BITBANG_HOST", "REMOTE_BITBANG_PORT",
                 "WORK_AREA")
         env_entries = [key for key in env_entries if key in os.environ]
-        logfile.write(("+ %s%s\n" % (
-            "".join("%s=%s " % (key, os.environ[key]) for key in env_entries),
-            " ".join(map(pipes.quote, cmd)))).encode())
+        parts = [
+            " ".join(f"{key}={os.environ[key]}" for key in env_entries),
+            " ".join(f"{k}={v}" for k, v in extra_env.items()),
+            " ".join(map(shlex.quote, cmd))
+        ]
+        logfile.write(("+ " + " ".join(parts) + "\n").encode())
         logfile.flush()
 
         self.gdb_ports = []
-        self.process = self.start(cmd, logfile)
+        self.tclrpc_port = None
+        self.start(cmd, logfile, extra_env)
 
-    def start(self, cmd, logfile):
-        process = subprocess.Popen(cmd, stdin=subprocess.PIPE,
-                stdout=logfile, stderr=logfile)
+        self.openocd_cli = pexpect.spawn(f"nc localhost {self.tclrpc_port}",
+            echo=False)
+        # TCL-RPC uses \x1a as a watermark for end of message. We set raw
+        # pty mode to disable translation of \x1a to EOF
+        tty.setraw(self.openocd_cli.child_fd)
+        hello_string = self.command(
+            "capture { echo \"Hello TCL-RPC!\" }").decode()
+        if not "Hello TCL-RPC!" in hello_string:
+            raise RuntimeError(f"TCL-RPC - unexpected reply:\n{hello_string}")
+
+    def start(self, cmd, logfile, extra_env):
+        combined_env = {**os.environ, **extra_env}
+        # pylint: disable-next=consider-using-with
+        self.process = subprocess.Popen(cmd, stdin=None,
+                stdout=logfile, stderr=logfile, env=combined_env)
 
         try:
             # Wait for OpenOCD to have made it through riscv_examine(). When
             # using OpenOCD to communicate with a simulator this may take a
             # long time, and gdb will time out when trying to connect if we
             # attempt too early.
-            start = time.time()
-            messaged = False
-            fd = open(Openocd.logname, "r")
             while True:
-                line = fd.readline()
-                if not line:
-                    if not process.poll() is None:
-                        raise Exception("OpenOCD exited early.")
-                    time.sleep(0.1)
-                    continue
+                m = self.expect(
+                        rb"Listening on port (?P<port>\d+) for "
+                        rb"(?P<server>(?:gdb)|(?:tcl)) connections",
+                        message="Waiting for OpenOCD to start up...")
+                if m["server"] == b"gdb":
+                    self.gdb_ports.append(int(m["port"]))
+                elif m["server"] == b"tcl":
+                    if self.tclrpc_port:
+                        raise TestLibError(
+                            "unexpected re-definition of TCL-RPC port")
+                    self.tclrpc_port = int(m["port"])
+                # WARNING! WARNING! WARNING!
+                # The condition below works properly only if OpenOCD reports
+                # gdb/tcl ports in a specific order. Namely, it requires the
+                # gdb ports to be reported before the tcl one. At the moment
+                # this comment was written OpenOCD reports these ports in the
+                # required order if we have a call to `init` statement in
+                # either target configuration file or command-line parameter.
+                # All configuration files used in testing include a call to
+                # `init`
+                if self.tclrpc_port and (len(self.gdb_ports) > 0):
+                    break
 
-                m = re.search(r"Listening on port (\d+) for gdb connections",
-                        line)
-                if m:
-                    self.gdb_ports.append(int(m.group(1)))
-
-                if "telnet server disabled" in line:
-                    return process
-
-                if not messaged and time.time() - start > 1:
-                    messaged = True
-                    print("Waiting for OpenOCD to start...")
-                if (time.time() - start) > self.timeout:
-                    raise Exception("Timed out waiting for OpenOCD to "
-                            "listen for gdb")
-
+            if self.debug_openocd:
+                # pylint: disable=consider-using-with
+                self.debugger = subprocess.Popen(["gnome-terminal", "-e",
+                                            f"gdb --pid={self.process.pid}"])
         except Exception:
             print_log(Openocd.logname)
             raise
@@ -343,15 +446,110 @@ class Openocd:
     def smp(self):
         """Return true iff OpenOCD internally sees the harts as part of an SMP
         group."""
-        for line in open(self.config_file, "r"):
-            if "target smp" in line:
-                return True
+        with open(self.config_file, "r", encoding='utf-8') as handle:
+            for line in handle:
+                if "target smp" in line:
+                    return True
         return False
+
+    def command(self, cmd):
+        """Send the command to OpenOCD's TCL-RPC server. Return the output of
+        the command, minus the prompt."""
+        self.openocd_cli.write(f"{cmd}\n\x1a")
+        self.openocd_cli.expect(rb"(.*)\x1a")
+        m = self.openocd_cli.match.group(1)
+        return m
+
+    def expect(self, regex, message=None):
+        """Wait for the regex to match the log, and return the match object. If
+        message is given, print it while waiting.
+        We read the logfile to tell us what OpenOCD has done."""
+        messaged = False
+        start = time.time()
+
+        while True:
+            for line in self.read_log_fd.readlines():
+                line = line.rstrip()
+                # Remove nulls, carriage returns, and newlines.
+                line = re.sub(rb"[\x00\r\n]+", b"", line)
+                # Remove debug messages.
+                debug_match = re.search(rb"Debug: \d+ \d+ .*", line)
+                if debug_match:
+                    line = line[:debug_match.start()] + line[debug_match.end():]
+                    self.log_buf += line
+                else:
+                    self.log_buf += line + b"\n"
+
+            m = re.search(regex, self.log_buf, re.MULTILINE | re.DOTALL)
+            if m:
+                self.log_buf = self.log_buf[m.end():]
+                return m
+
+            if not self.process.poll() is None:
+                raise TestLibError("OpenOCD exited early.")
+
+            if message and not messaged and time.time() - start > 1:
+                messaged = True
+                print(message)
+
+            if (time.time() - start) > self.timeout:
+                raise TestLibError(f"Timed out waiting for {regex} in "
+                                   f"{Openocd.logname}")
+
+            time.sleep(0.1)
+
+    def targets(self):
+        """Run `targets` command."""
+        result = self.command("targets").decode()
+        #     TargetName         Type       Endian TapName            State
+        # --  ------------------ ---------- ------ ------------------ --------
+        #  0* riscv.cpu          riscv      little riscv.cpu          halted
+        lines = result.splitlines()
+        headers = lines[0].split()
+        data = []
+        for line in lines[2:]:
+            if line.strip():
+                data.append(dict(zip(headers, line.split()[1:])))
+        return data
+
+    def wait_until_running(self, harts):
+        """Wait until the given harts are running."""
+        start = time.time()
+        while True:
+            targets = self.targets()
+            if all(targets[hart.id]["State"] == "running" for hart in harts):
+                return
+            if time.time() - start > self.timeout:
+                raise TestLibError("Timed out waiting for targets to run.")
+
+    def set_available(self, harts):
+        """Set the given harts to available, and any others to be unavailable.
+        This uses a custom DMI register (0x1f) that is only implemented in
+        spike."""
+        available_mask = 0
+        for hart in harts:
+            available_mask |= 1 << hart.id
+        self.command(f"riscv dmi_write 0x1f 0x{available_mask:x}")
+
+        # Wait until it happened.
+        start = time.time()
+        while True:
+            currently_available = set()
+            currently_unavailable = set()
+            for i, target in enumerate(self.targets()):
+                if target["State"] == "unavailable":
+                    currently_unavailable.add(i)
+                else:
+                    currently_available.add(i)
+            if currently_available == set(hart.id for hart in harts):
+                return
+            if time.time() - start > self.timeout:
+                raise TestLibError("Timed out waiting for hart availability.")
 
 class OpenocdCli:
     def __init__(self, port=4444):
         self.child = pexpect.spawn(
-                "sh -c 'telnet localhost %d | tee openocd-cli.log'" % port)
+                f"sh -c 'telnet localhost {port} | tee openocd-cli.log'")
         self.child.expect("> ")
 
     def command(self, cmd):
@@ -362,7 +560,7 @@ class OpenocdCli:
         return self.child.before.strip("\t\r\n \0").decode("utf-8")
 
     def reg(self, reg=''):
-        output = self.command("reg %s" % reg)
+        output = self.command(f"reg {reg}")
         matches = re.findall(r"(\w+) \(/\d+\): (0x[0-9A-F]+)", output)
         values = {r: int(v, 0) for r, v in matches}
         if reg:
@@ -370,7 +568,7 @@ class OpenocdCli:
         return values
 
     def load_image(self, image):
-        output = self.command("load_image %s" % image)
+        output = self.command(f"load_image {image}")
         if 'invalid ELF file, only 32bits files are supported' in output:
             raise TestNotApplicable(output)
 
@@ -379,16 +577,36 @@ class CannotAccess(Exception):
         Exception.__init__(self)
         self.address = address
 
+class CannotInsertBreakpoint(Exception):
+    def __init__(self, number):
+        Exception.__init__(self)
+        self.number = number
+
 class CouldNotFetch(Exception):
     def __init__(self, regname, explanation):
         Exception.__init__(self)
         self.regname = regname
         self.explanation = explanation
 
+class CouldNotReadRegisters(Exception):
+    def __init__(self, explanation):
+        Exception.__init__(self)
+        self.explanation = explanation
+
 class NoSymbol(Exception):
     def __init__(self, symbol):
         Exception.__init__(self)
         self.symbol = symbol
+
+    def __repr__(self):
+        return f"NoSymbol({self.symbol!r})"
+
+class UnknownThread(Exception):
+    def __init__(self, explanation):
+        Exception.__init__(self, explanation)
+
+class ThreadTerminated(Exception):
+    pass
 
 Thread = collections.namedtuple('Thread', ('id', 'description', 'target_id',
     'name', 'frame'))
@@ -406,12 +624,19 @@ def tokenize(text):
                 (r"0x[\da-fA-F]+", lambda m: int(m.group(0)[2:], 16)),
                 (r"-?\d*\.\d+(e[-+]\d+)?", lambda m: float(m.group(0))),
                 (r"-?\d+", lambda m: int(m.group(0))),
-                (r"-?nan\(0x[a-f0-9]+\)", lambda m: float("nan")),
+                # We want something that can compare equal, and float(nan) does
+                # not do that. So use something else that isn't good for math,
+                # but we don't actually do math with NaN.
+                (r"-?nan\(0x[a-f0-9]+\)", lambda m: "nan"),
                 (r"<repeats (\d+) times>", lambda m: Repeat(int(m.group(1)))),
                 (r"Could not fetch register \"(\w+)\"; (.*)$",
                     lambda m: CouldNotFetch(m.group(1), m.group(2))),
+                (r"Could not read registers; (.*)$",
+                    lambda m: CouldNotReadRegisters(m.group(1))),
                 (r"Cannot access memory at address (0x[0-9a-f]+)",
                     lambda m: CannotAccess(int(m.group(1), 0))),
+                (r"Cannot insert breakpoint (\d+).",
+                    lambda m: CannotInsertBreakpoint(int(m.group(1)))),
                 (r'No symbol "(\w+)" in current context.',
                     lambda m: NoSymbol(m.group(1))),
                 (r'"([^"]*)"', lambda m: m.group(1)),
@@ -425,7 +650,7 @@ def tokenize(text):
                     yield token
                 break
         else:
-            raise Exception(repr(text[index:]))
+            raise TestLibError(repr(text[index:]))
 
 def parse_dict(tokens):
     assert tokens[0] == "{"
@@ -471,14 +696,23 @@ def parse_tokens(tokens):
         return parse_dict_or_list(tokens)
     if isinstance(tokens[0], str):
         return tokens.pop(0)
-    raise Exception("Unsupported tokens: %r" % tokens)
+    raise TestLibError(f"Unsupported tokens: {tokens!r}")
 
 def parse_rhs(text):
     tokens = list(tokenize(text))
     result = parse_tokens(tokens)
     if tokens:
-        raise Exception("Unexpected input: %r" % tokens)
+        raise TestLibError(f"Unexpected input: {tokens!r}")
     return result
+
+class CommandException(Exception):
+    pass
+
+class CommandSendTimeout(CommandException):
+    pass
+
+class CommandCompleteTimeout(CommandException):
+    pass
 
 class Gdb:
     """A single gdb class which can interact with one or more gdb instances."""
@@ -490,15 +724,16 @@ class Gdb:
             11, 149, 107, 163, 73, 47, 43, 173, 7, 109, 101, 103, 191, 2, 139,
             97, 193, 157, 3, 29, 79, 113, 5, 89, 19, 37, 71, 179, 59, 137, 53)
 
-    def __init__(self, ports,
-            cmd="riscv64-unknown-elf-gdb",
-            timeout=60, binary=None):
+    # pylint: disable=too-many-positional-arguments
+    def __init__(self, target, ports, cmd=None, timeout=60, binaries=None,
+                 logremote=False):
         assert ports
 
+        self.target = target
         self.ports = ports
         self.cmd = cmd
         self.timeout = timeout
-        self.binary = binary
+        self.binaries = binaries or [None] * len(ports)
 
         self.reset_delay_index = 0
         self.stack = []
@@ -507,51 +742,73 @@ class Gdb:
         self.logfiles = []
         self.children = []
         for port in ports:
-            logfile = tempfile.NamedTemporaryFile(prefix="gdb@%d-" % port,
-                    suffix=".log")
+            # pylint: disable-next=consider-using-with
+            logfile = tempfile.NamedTemporaryFile(prefix=f"gdb@{port}-",
+                                                  suffix=".log")
             self.logfiles.append(logfile)
             if print_log_names:
-                real_stdout.write("Temporary gdb log: %s\n" % logfile.name)
-            child = pexpect.spawn(cmd)
+                real_stdout.write(f"Temporary gdb log: {logfile.name}\n")
+            child = pexpect.spawn(self.cmd)
             child.logfile = logfile
-            child.logfile.write(("+ %s\n" % cmd).encode())
+            child.logfile.write(f"+ {self.cmd}\n".encode())
             self.children.append(child)
+            self.select_child(child)
+            self.wait()
+            self.command("set style enabled off", reset_delays=None)
+            self.command("set confirm off", reset_delays=None)
+            self.command("set width 0", reset_delays=None)
+            self.command("set height 0", reset_delays=None)
+            # Force consistency.
+            self.command("set print entry-values no", reset_delays=None)
+            self.command(f"set remotetimeout {self.timeout}", reset_delays=None)
+            if logremote:
+                # pylint: disable-next=consider-using-with
+                remotelog = tempfile.NamedTemporaryFile(
+                    prefix=f"remote.gdb@{port}-", suffix=".log")
+                if print_log_names:
+                    real_stdout.write(
+                        f"Temporary remotelog: {remotelog.name}\n")
+                self.logfiles.append(remotelog)
+                self.command(f"set remotelogfile {remotelog.name}",
+                             reset_delays=None)
         self.active_child = self.children[0]
 
     def connect(self):
-        for port, child in zip(self.ports, self.children):
-            self.select_child(child)
-            self.wait()
-            self.command("set style enabled off")
-            self.command("set confirm off")
-            self.command("set width 0")
-            self.command("set height 0")
-            # Force consistency.
-            self.command("set print entry-values no")
-            self.command("set remotetimeout %d" % self.timeout)
-            self.command("target extended-remote localhost:%d" % port, ops=10)
-            if self.binary:
-                self.command("file %s" % self.binary)
-            threads = self.threads()
-            for t in threads:
-                hartid = None
-                if t.name:
-                    m = re.search(r"Hart (\d+)", t.name)
-                    if m:
-                        hartid = int(m.group(1))
-                if hartid is None:
-                    if self.harts:
-                        hartid = max(self.harts) + 1
-                    else:
-                        hartid = 0
-                # solo: True iff this is the only thread on this child
-                self.harts[hartid] = {'child': child,
-                        'thread': t,
-                        'solo': len(threads) == 1}
+        with PrivateState(self):
+            for port, child, binary in zip(self.ports, self.children,
+                                        self.binaries):
+                self.select_child(child)
+                self.command(f"target extended-remote localhost:{port}",
+                        ops=10, reset_delays=None)
+                if binary:
+                    output = self.command(f"file {binary}")
+                    assertIn("Reading symbols", output)
+                threads = self.threads()
+                for t in threads:
+                    hartid = None
+                    if t.name:
+                        m = re.search(r"Hart (\d+)", t.name)
+                        if m:
+                            hartid = int(m.group(1))
+                    if hartid is None:
+                        if self.harts:
+                            hartid = max(self.harts) + 1
+                        else:
+                            hartid = 0
+                    # solo: True iff this is the only thread on this child
+                    self.harts[hartid] = {'child': child,
+                            'thread': t,
+                            'solo': len(threads) == 1}
+
+    def disconnect(self):
+        with PrivateState(self):
+            for child in self.children:
+                self.select_child(child)
+                self.command("disconnect")
 
     def __del__(self):
-        for child in self.children:
-            del child
+        for i, _ in enumerate(self.children):
+            del self.children[i]
 
     def one_hart_per_gdb(self):
         return all(h['solo'] for h in self.harts.values())
@@ -566,8 +823,11 @@ class Gdb:
         h = self.harts[hart.id]
         self.select_child(h['child'])
         if not h['solo']:
-            output = self.command("thread %s" % h['thread'].id, ops=5)
-            assert "Unknown" not in output
+            output = self.command(f"thread {h['thread'].id}", ops=5)
+            if "Unknown" in output:
+                raise UnknownThread(output)
+            if f"Thread ID {h['thread'].id} has terminated" in output:
+                raise ThreadTerminated(output)
 
     def push_state(self):
         self.stack.append({
@@ -591,13 +851,40 @@ class Gdb:
                 reset_delays = self.reset_delays[self.reset_delay_index]
                 self.reset_delay_index = (self.reset_delay_index + 1) % \
                         len(self.reset_delays)
-            self.command("monitor riscv reset_delays %d" % reset_delays,
+            self.command(f"monitor riscv reset_delays {reset_delays}",
                     reset_delays=None)
-        timeout = ops * self.timeout
+        timeout = max(1, ops) * self.timeout
         self.active_child.sendline(command)
-        self.active_child.expect("\n", timeout=timeout)
-        self.active_child.expect(r"\(gdb\)", timeout=timeout)
-        return self.active_child.before.strip().decode("utf-8")
+        try:
+            self.active_child.expect(re.escape(command), timeout=timeout)
+            self.active_child.expect("\n", timeout=timeout)
+        except pexpect.exceptions.TIMEOUT as exc:
+            raise CommandSendTimeout(command) from exc
+        try:
+            self.active_child.expect(r"\(gdb\)", timeout=timeout)
+        except pexpect.exceptions.TIMEOUT as exc:
+            raise CommandCompleteTimeout(command) from exc
+        output = self.active_child.before.decode("utf-8", errors="ignore")
+        ansi_escape = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])')
+        return ansi_escape.sub('', output).strip()
+
+    def interact(self):
+        """Call this from a test at a point where you just want to interact with
+        gdb directly. This is useful when you're debugging a problem and just
+        want to take over at a certain point in the test."""
+        saved_stdout = sys.stdout
+        sys.stdout = real_stdout
+        try:
+            print()
+            print("Interact with the gdb instance created by the test.")
+            print("This is not a true gdb prompt, so things like tab ")
+            print("completion won't work.")
+            while True:
+                command = input("(gdb) ")
+                print(self.command(command))
+        finally:
+            sys.stdout = saved_stdout
+
 
     def global_command(self, command):
         """Execute this command on every gdb that we control."""
@@ -605,6 +892,20 @@ class Gdb:
             for child in self.children:
                 self.select_child(child)
                 self.command(command)
+
+    def system_command(self, command, ops=20):
+        """Execute this command on every unique system that we control."""
+        done = set()
+        output = ""
+        with PrivateState(self):
+            for i, child in enumerate(self.children):
+                self.select_child(child)
+                if self.target.harts[i].system in done:
+                    self.command("set $pc=_start")
+                else:
+                    output += self.command(command, ops=ops)
+                    done.add(self.target.harts[i].system)
+        return output
 
     def c(self, wait=True, sync=True, checkOutput=True, ops=20):
         """
@@ -618,13 +919,13 @@ class Gdb:
         else:
             sync = "&"
         if wait:
-            output = self.command("c%s" % sync, ops=ops)
+            output = self.command(f"c{sync}", ops=ops)
             if checkOutput:
                 assert "Continuing" in output
                 assert "Could not insert hardware" not in output
             return output
         else:
-            self.active_child.sendline("c%s" % sync)
+            self.active_child.sendline(f"c{sync}")
             self.active_child.expect("Continuing", timeout=ops * self.timeout)
             return ""
 
@@ -649,30 +950,38 @@ class Gdb:
                 for child in self.children:
                     child.expect(r"\(gdb\)")
 
-    def interrupt(self, ops=1):
+    def interrupt(self, ops=None):
+        if not ops:
+            ops = len(self.harts)
         self.active_child.send("\003")
         self.active_child.expect(r"\(gdb\)", timeout=self.timeout * ops)
         return self.active_child.before.strip().decode()
 
     def interrupt_all(self):
-        for child in self.children:
-            self.select_child(child)
-            self.interrupt()
+        with PrivateState(self):
+            for child in self.children:
+                self.select_child(child)
+                self.interrupt()
 
-    def x(self, address, size='w'):
-        output = self.command("x/%s %s" % (size, address))
-        value = int(output.split(':')[1].strip(), 0)
-        return value
+    def x(self, address, size='w', count=1):
+        output = self.command(f"x/{count}{size} {address}", ops=count / 16)
+        values = []
+        for line in output.splitlines():
+            for value in line.split(':')[1].strip().split():
+                values.append(int(value, 0))
+        if len(values) == 1:
+            return values[0]
+        return values
 
     def p_raw(self, obj):
-        output = self.command("p %s" % obj)
+        output = self.command(f"p {obj}")
         m = re.search("Cannot access memory at address (0x[0-9a-f]+)", output)
         if m:
             raise CannotAccess(int(m.group(1), 0))
         return output.split('=', 1)[-1].strip()
 
     def p(self, obj, fmt="/x", ops=1):
-        output = self.command("p%s %s" % (fmt, obj), ops=ops).splitlines()[-1]
+        output = self.command(f"p{fmt} {obj}", ops=ops).splitlines()[-1]
         rhs = output.split('=', 1)[-1]
         return parse_rhs(rhs)
 
@@ -683,12 +992,12 @@ class Gdb:
         return result
 
     def p_string(self, obj):
-        output = self.command("p %s" % obj)
+        output = self.command(f"p {obj}")
         value = shlex.split(output.split('=')[-1].strip())[1]
         return value
 
-    def info_registers(self, group):
-        output = self.command("info registers %s" % group, ops=5)
+    def info_registers(self, group="", ops=5):
+        output = self.command(f"info registers {group}", ops=ops)
         result = {}
         for line in output.splitlines():
             m = re.match(r"(\w+)\s+({.*})(?:\s+(\(.*\)))?", line)
@@ -703,20 +1012,27 @@ class Gdb:
                 result[name] = parse_rhs(parts[1])
         return result
 
-    def stepi(self):
-        output = self.command("stepi", ops=10)
-        return output
+    def stepi(self, wait=True):
+        if wait:
+            return self.command("stepi", ops=10)
+        else:
+            self.active_child.sendline("stepi")
+            self.active_child.expect("stepi", timeout=self.timeout)
+            return ""
+
+    def expect(self, text, ops=1):
+        return self.active_child.expect(text, timeout=ops * self.timeout)
 
     def load(self):
-        output = self.command("load", ops=1000)
+        output = self.system_command("load", ops=1000)
         assert "failed" not in  output
         assert "Transfer rate" in output
-        output = self.command("compare-sections", ops=1000)
+        output = self.system_command("compare-sections", ops=1000)
         assert "matched" in output
         assert "MIS" not in output
 
     def b(self, location):
-        output = self.command("b %s" % location, ops=5)
+        output = self.command(f"b {location}", ops=5)
         assert "not defined" not in output
         assert "Breakpoint" in output
         m = re.search(r"Breakpoint (\d+),? ", output)
@@ -724,13 +1040,13 @@ class Gdb:
         return int(m.group(1))
 
     def hbreak(self, location):
-        output = self.command("hbreak %s" % location, ops=5)
+        output = self.command(f"hbreak {location}", ops=5)
         assert "not defined" not in output
         assert "Hardware assisted breakpoint" in output
         return output
 
     def watch(self, expr):
-        output = self.command("watch %s" % expr, ops=5)
+        output = self.command(f"watch {expr}", ops=5)
         assert "not defined" not in output
         assert "atchpoint" in output
         return output
@@ -738,7 +1054,7 @@ class Gdb:
     def swatch(self, expr):
         self.command("show can-use-hw-watchpoints")
         self.command("set can-use-hw-watchpoints 0")
-        output = self.command("watch %s" % expr, ops=5)
+        output = self.command(f"watch {expr}", ops=5)
         assert "not defined" not in output
         assert "atchpoint" in output
         self.command("set can-use-hw-watchpoints 1")
@@ -750,17 +1066,17 @@ class Gdb:
         for line in output.splitlines():
             m = re.match(
                     r"[\s\*]*(\d+)\s*"
-                    r"(Remote target|Thread (\d+)\s*\(Name: ([^\)]+))"
+                    r'(Remote target'
+                    r'|Thread (?:(\d+)|<main>)'
+                    r'(?:\s*(?:".*?")?\s*\(Name: ([^)]+)\))?)'
                     r"\s*(.*)", line)
             if m:
                 threads.append(Thread(*m.groups()))
         assert threads
-        #>>>if not threads:
-        #>>>    threads.append(Thread('1', '1', 'Default', '???'))
         return threads
 
     def thread(self, thread):
-        return self.command("thread %s" % thread.id)
+        return self.command(f"thread {thread.id}")
 
     def where(self):
         return self.command("where 1")
@@ -775,46 +1091,94 @@ class PrivateState:
     def __exit__(self, _type, _value, _traceback):
         self.gdb.pop_state()
 
+
+def load_excluded_tests(excluded_tests_file, target_name):
+    result = []
+    if excluded_tests_file is None:
+        # No list of excluded tests was specified
+        return result
+
+    target_excludes = {}
+    with open(excluded_tests_file, encoding="utf-8") as file:
+        raw_data = yaml.safe_load(file)
+        if raw_data is None:
+            # File contains no targets
+            return result
+        for (target, test_list) in raw_data.items():
+            if not isinstance(test_list, list):
+                raise ValueError(
+                        f"Target {target!r} does not contain a test list",
+                        excluded_tests_file, test_list)
+            if not all(isinstance(s, str) for s in test_list):
+                raise ValueError(
+                        f"Not every element in the target test list {target!r} "
+                        "is a string", excluded_tests_file, test_list)
+
+        target_excludes.update(raw_data)
+
+    if target_name in target_excludes:
+        result += target_excludes[target_name]
+    if "all" in target_excludes:
+        result += target_excludes["all"]
+
+    return result
+
+
 def run_all_tests(module, target, parsed):
     todo = []
+    if not parsed.hart is None:
+        target_hart = target.harts[parsed.hart]
+    else:
+        target_hart = None
     for name in dir(module):
         definition = getattr(module, name)
         if isinstance(definition, type) and hasattr(definition, 'test') and \
                 (not parsed.test or any(test in name for test in parsed.test)):
-            todo.append((name, definition, None))
+            todo.append((name, definition, target_hart))
 
     if parsed.list_tests:
         for name, definition, hart in todo:
             print(name)
         return 0
 
-    try:
-        os.makedirs(parsed.logs)
-    except OSError:
-        # There's a race where multiple instances of the test program might
-        # decide to create the logs directory at the same time.
-        pass
+    os.makedirs(parsed.logs, exist_ok=True)
 
     overall_start = time.time()
 
     global gdb_cmd  # pylint: disable=global-statement
     gdb_cmd = parsed.gdb
+    global gcc_cmd  # pylint: disable=global-statement
+    gcc_cmd = parsed.gcc
+    global target_timeout  # pylint: disable=global-statement
+    target_timeout = parsed.target_timeout
+    global remotelogfile_enable  # pylint: disable=global-statement
+    remotelogfile_enable = parsed.remotelogfile_enable
 
     examine_added = False
     for hart in target.harts:
         if parsed.misaval:
             hart.misa = int(parsed.misaval, 16)
-            print("Using $misa from command line: 0x%x" % hart.misa)
+            print(f"Using $misa from command line: 0x{hart.misa:x}")
         elif hart.misa:
-            print("Using $misa from hart definition: 0x%x" % hart.misa)
+            print(f"Using $misa from hart definition: 0x{hart.misa:x}")
         elif not examine_added:
             todo.insert(0, ("ExamineTarget", ExamineTarget, None))
             examine_added = True
 
+    excluded_tests = load_excluded_tests(parsed.exclude_tests, target.name)
+    target.skip_tests += excluded_tests
+
+    # initialize PRNG
+    selected_seed = parsed.seed
+    if parsed.seed is None:
+        selected_seed = int(datetime.now().timestamp())
+        print(f"PRNG seed for {target.name} is generated automatically")
+    print(f"PRNG seed for {target.name} is {selected_seed}")
+    random.seed(selected_seed)
+
     results, count = run_tests(parsed, target, todo)
 
-    header("ran %d tests in %.0fs" % (count, time.time() - overall_start),
-            dash=':')
+    header(f"ran {count} tests in {time.time() - overall_start:.0f}s", dash=':')
 
     return print_results(results)
 
@@ -824,31 +1188,37 @@ def run_tests(parsed, target, todo):
     count = 0
 
     for name, definition, hart in todo:
-        log_name = os.path.join(parsed.logs, "%s-%s-%s.log" %
-                (time.strftime("%Y%m%d-%H%M%S"), type(target).__name__, name))
-        log_fd = open(log_name, 'w')
-        print("[%s] Starting > %s" % (name, log_name))
+        timestamp = time.strftime("%Y%m%d-%H%M%S")
+        log_name = os.path.join(parsed.logs,
+                                f"{timestamp}-"
+                                f"{type(target).__name__}-{name}.log")
+        # pylint: disable-next=consider-using-with
+        log_fd = open(log_name, 'w', encoding='utf-8')
+        print(f"[{name}] Starting > {log_name}")
         instance = definition(target, hart)
         sys.stdout.flush()
-        log_fd.write("Test: %s\n" % name)
-        log_fd.write("Target: %s\n" % type(target).__name__)
+        log_fd.write(f"Test: {name}\n")
+        log_fd.write(f"Target: {type(target).__name__}\n")
         start = time.time()
         global real_stdout  # pylint: disable=global-statement
         real_stdout = sys.stdout
         sys.stdout = log_fd
         try:
             result = instance.run()
-            log_fd.write("Result: %s\n" % result)
-            log_fd.write("Logfile: %s\n" % log_name)
-            log_fd.write("Reproduce: %s %s %s\n" % (sys.argv[0], parsed.target,
-                name))
+            log_fd.write(f"Result: {result}\n")
+            log_fd.write(f"Logfile: {log_name}\n")
+            log_fd.write(f"Reproduce: {sys.argv[0]} {parsed.target} {name}")
+            if len(target.harts) > 1:
+                log_fd.write(f" --hart {instance.hart.id}")
+            log_fd.write("\n")
         finally:
             sys.stdout = real_stdout
-            log_fd.write("Time elapsed: %.2fs\n" % (time.time() - start))
+            log_fd.write(f"Time elapsed: {time.time() - start:.2f}s\n")
             log_fd.flush()
-        print("[%s] %s in %.2fs" % (name, result, time.time() - start))
+        print(f"[{name}] {result} in {time.time() - start:.2f}s")
         if result not in good_results and parsed.print_failures:
-            sys.stdout.write(open(log_name).read())
+            with open(log_name, encoding='utf-8') as handle:
+                sys.stdout.write(handle.read())
         sys.stdout.flush()
         results.setdefault(result, []).append((name, log_name))
         count += 1
@@ -860,11 +1230,11 @@ def run_tests(parsed, target, todo):
 def print_results(results):
     result = 0
     for key, value in results.items():
-        print("%d tests returned %s" % (len(value), key))
+        print(f"{len(value)} tests returned {key}")
         if key not in good_results:
             result = 1
             for name, log_name in value:
-                print("   %s > %s" % (name, log_name))
+                print(f"   {name} > {log_name}")
 
     return result
 
@@ -882,18 +1252,40 @@ def add_test_run_options(parser):
             help="Print out a list of tests, and exit immediately.")
     parser.add_argument("test", nargs='*',
             help="Run only tests that are named here.")
+    parser.add_argument("--gcc",
+            help="The command to use to start gcc. Defaults to the contents of "
+                    "RISCV_TESTS_DEBUG_GCC, or riscv64-unknown-elf-gcc.",
+            default=os.environ.get("RISCV_TESTS_DEBUG_GCC",
+                                   "riscv64-unknown-elf-gcc"))
     parser.add_argument("--gdb",
-            help="The command to use to start gdb.")
+            help="The command to use to start gdb. Defaults to the contents of "
+                    "RISCV_TESTS_DEBUG_GDB, or riscv64-unknown-elf-gdb.",
+            default=os.environ.get("RISCV_TESTS_DEBUG_GDB",
+                                   "riscv64-unknown-elf-gdb"))
     parser.add_argument("--misaval",
             help="Don't run ExamineTarget, just assume the misa value which is "
             "specified.")
+    parser.add_argument("--exclude-tests",
+            help="Specify yaml file listing tests to exclude")
+    parser.add_argument("--target-timeout",
+            help="Override the base target timeout.", default=None, type=int)
+    parser.add_argument("--seed",
+            help="Use user-specified seed value for PRNG.", default=None,
+            type=int)
+    parser.add_argument("--remotelogfile-enable",
+            help="If specified save GDB will record remote session to a file",
+            action="store_true",
+            default=False)
+    parser.add_argument("--hart",
+            help="Run tests against this hart in multihart tests.",
+            default=None, type=int)
 
 def header(title, dash='-', length=78):
     if title:
         dashes = dash * (length - 4 - len(title))
         before = dashes[:len(dashes)//2]
         after = dashes[len(dashes)//2:]
-        print("%s[ %s ]%s" % (before, title, after))
+        print(f"{before}[ {title} ]{after}")
     else:
         print(dash * length)
 
@@ -904,47 +1296,58 @@ def print_log_handle(name, handle):
     print()
 
 def print_log(path):
-    print_log_handle(path, open(path, "r"))
+    with open(path, "r", errors='ignore', encoding='utf-8') as handle:
+        print_log_handle(path, handle)
 
 class BaseTest:
+    # pylint: disable=too-many-instance-attributes
     compiled = {}
 
     def __init__(self, target, hart=None):
         self.target = target
-        if hart:
+        if not hart is None:
             self.hart = hart
         else:
             self.hart = random.choice(target.harts)
+            #self.hart = target.harts[-1]
         self.server = None
         self.target_process = None
         self.binary = None
         self.start = 0
         self.logs = []
+        self.binaries = []
 
     def early_applicable(self):
         """Return a false value if the test has determined it cannot run
         without ever needing to talk to the target or server."""
-        # pylint: disable=no-self-use
         return True
+
+    def freertos(self):
+        """Return a true value if the test is running a FreeRTOS binary where
+        the debugger should expose FreeRTOS threads to gdb."""
+        return False
 
     def setup(self):
         pass
 
     def compile(self):
         compile_args = getattr(self, 'compile_args', None)
+        self.binaries = []
         if compile_args:
-            if compile_args not in BaseTest.compiled:
-                BaseTest.compiled[compile_args] = \
-                        self.target.compile(self.hart, *compile_args)
-        self.binary = BaseTest.compiled.get(compile_args)
+            for hart in self.target.harts:
+                key = (compile_args, hart.misa)
+                if key not in BaseTest.compiled:
+                    BaseTest.compiled[key] = \
+                            self.target.compile(hart, *compile_args)
+                self.binaries.append(BaseTest.compiled.get(key))
 
     def classSetup(self):
         self.compile()
         self.target_process = self.target.create()
         if self.target_process:
-            self.logs.append(self.target_process.logname)
+            self.logs += self.target_process.lognames
         try:
-            self.server = self.target.server()
+            self.server = self.target.server(self)
             self.logs.append(self.server.logname)
         except Exception:
             for log in self.logs:
@@ -960,7 +1363,7 @@ class BaseTest:
 
     def run(self):
         """
-        If compile_args is set, compile a program and set self.binary.
+        If compile_args is set, compile a program and set self.binaries.
 
         Call setup().
 
@@ -995,9 +1398,9 @@ class BaseTest:
             traceback.print_exc(file=sys.stdout)
             try:
                 self.postMortem()
-            except Exception as e:  # pylint: disable=broad-except
+            except Exception as ex:  # pylint: disable=broad-except
                 header("postMortem Exception")
-                print(e)
+                print(ex)
                 traceback.print_exc(file=sys.stdout)
             return result
 
@@ -1005,7 +1408,9 @@ class BaseTest:
             # Get handles to logs before the files are deleted.
             logs = []
             for log in self.logs:
-                logs.append((log, open(log, "r")))
+                # pylint: disable=consider-using-with
+                logs.append((log,
+                             open(log, "r", errors='ignore', encoding='utf-8')))
 
             self.classTeardown()
             for name, handle in logs:
@@ -1017,26 +1422,29 @@ class BaseTest:
         return result
 
 gdb_cmd = None
+target_timeout = None
+remotelogfile_enable = False
 class GdbTest(BaseTest):
     def __init__(self, target, hart=None):
         BaseTest.__init__(self, target, hart=hart)
         self.gdb = None
 
+    def write_nop_program(self, count):
+        for i in range(count):
+            # 0x13 is nop
+            self.gdb.command(f"p *((int*) 0x{self.hart.ram + i * 4:x})=0x13")
+        self.gdb.p(f"$pc=0x{self.hart.ram:x}")
+
     def classSetup(self):
         BaseTest.classSetup(self)
 
-        if gdb_cmd:
-            self.gdb = Gdb(self.server.gdb_ports, gdb_cmd,
-                    timeout=self.target.timeout_sec, binary=self.binary)
-        else:
-            self.gdb = Gdb(self.server.gdb_ports,
-                    timeout=self.target.timeout_sec, binary=self.binary)
+        self.gdb = Gdb(self.target, self.server.gdb_ports, cmd=gdb_cmd,
+                       timeout=target_timeout or self.target.timeout_sec,
+                       binaries=self.binaries,
+                       logremote=remotelogfile_enable)
 
         self.logs += self.gdb.lognames()
         self.gdb.connect()
-
-        self.gdb.global_command("set remotetimeout %d" %
-            self.target.timeout_sec)
 
         for cmd in self.target.gdb_setup:
             self.gdb.command(cmd)
@@ -1046,29 +1454,122 @@ class GdbTest(BaseTest):
         # FIXME: OpenOCD doesn't handle PRIV now
         #self.gdb.p("$priv=3")
 
+    def setup(self):
+        BaseTest.setup(self)
+        if self.target.support_set_pmp_deny:
+            assertEqual(self.target.minimum_pmp_granularity,
+                        self.get_minimum_pmp_granularity(),
+                        "minimum_pmp_granularity does not match target's.")
+
     def postMortem(self):
         if not self.gdb:
             return
         self.gdb.interrupt()
         self.gdb.command("info breakpoints", reset_delays=None)
-        self.gdb.command("disassemble", ops=20, reset_delays=None)
+        self.gdb.command("x/20i $pc", ops=20, reset_delays=None)
         self.gdb.command("info registers all", ops=20, reset_delays=None)
-        self.gdb.command("flush regs", reset_delays=None)
+        self.gdb.command("maintenance flush register-cache", reset_delays=None)
         self.gdb.command("info threads", ops=20, reset_delays=None)
 
     def classTeardown(self):
         del self.gdb
         BaseTest.classTeardown(self)
 
-    def parkOtherHarts(self):
+    def parkOtherHarts(self, symbol=None):
         """Park harts besides the currently selected one in loop_forever()."""
         for hart in self.target.harts:
             # Park all harts that we're not using in a safe place.
             if hart != self.hart:
                 self.gdb.select_hart(hart)
-                self.gdb.p("$pc=loop_forever")
+                if symbol is None:
+                    if hart.support_cease:
+                        self.gdb.p("$pc=cease")
+                    else:
+                        self.gdb.p("$pc=loop_forever")
+                else:
+                    self.gdb.p(f"$pc={symbol}")
 
         self.gdb.select_hart(self.hart)
+        self.gdb.command(f"monitor targets {self.hart.id}")
+
+    def exec_sfence_vma(self):
+        if self.target.implements_page_virtual_memory:
+            # PMP changes require an sfence.vma, 0x12000073 is sfence.vma
+            self.gdb.command("monitor riscv exec_progbuf 0x12000073")
+
+    def ctz(self, i):
+        # count trailing zeros
+        return (i & -i).bit_length() - 1
+
+    def get_minimum_pmp_granularity(self):
+        # Determine the minimum PMP granularity supported by this hart.
+        # cf. RISC-V Privileged Architecture, 3.7.1.1. Address Matching
+        self.gdb.p("$pmpcfg0=0")    # Null region
+        self.gdb.p("$pmpaddr0=-1")  # All ones
+        readback = self.gdb.p("$pmpaddr0")
+        return 2**(self.ctz(readback) + 2)
+
+    def set_pmp_deny(self, address, size):
+        # Enable physical memory protection, no permission to access specific
+        # address range. The size must be a power of two and the address must be
+        # naturally aligned to the size.
+
+        # PMP requires size to be at least the minimum granularity.
+        # The minimum granularity for NAPOT mode is 8 bytes.
+        size = max(size, self.target.minimum_pmp_granularity, 8)
+
+        if 2**self.ctz(address) < size:
+            raise TestNotApplicable(
+                f"address 0x{address:x} should be naturally aligned to "
+                f"0x{size:x}.")
+
+        self.gdb.p("$mseccfg=0x4")  # RLB
+        self.gdb.p("$pmpcfg0=0x98") # L, NAPOT, !R, !W, !X
+        self.gdb.p("$pmpaddr0="
+                       f"0x{((address >> 2) | ((size - 1) >> 3)):x}")
+        self.exec_sfence_vma()
+
+    def reset_pmp_deny(self):
+        self.gdb.p("$pmpcfg0=0")
+        self.gdb.p("$pmpaddr0=0")
+        self.exec_sfence_vma()
+
+    def disable_pmp(self):
+        # Disable physical memory protection by allowing U mode access to all
+        # memory.
+        try:
+            self.gdb.p("$pmpcfg0=0xf")  # TOR, R, W, X
+            if self.gdb.p("$pmpcfg0") != 0xf:
+                # TOR is unsupported (detected via WARL) so use NAPOT instead
+                self.gdb.p("$pmpcfg0=0x1f") # NAPOT, R, W, X
+                self.gdb.p("$pmpaddr0=0x" + "f" * (self.hart.xlen // 4))
+            else:
+                # pmcfg0 readback matches write, so TOR is supported.
+                self.gdb.p("$pmpaddr0="
+                           f"0x{(self.hart.ram + self.hart.ram_size) >> 2:x}")
+            self.exec_sfence_vma()
+        except CouldNotFetch:
+            # PMP registers are optional
+            pass
+
+    def disable_timer(self, interrupt=False):
+        for hart in self.target.harts:
+            self.gdb.select_hart(hart)
+            if interrupt:
+                self.gdb.interrupt()
+            self.gdb.p("$mie=$mie & ~0x80")
+            self.gdb.p("$mstatus=$mstatus & ~0x8")
+            self.gdb.p(f"*((long long*) 0x{self.target.clint_addr + 0x4000:x})\
+                    =0x" + "f" * (self.hart.xlen // 4))
+
+    def exit(self, expected_result=10):
+        self.gdb.command("delete")
+        self.gdb.b("_exit")
+        output = self.gdb.c()
+        assertIn("Breakpoint", output)
+        assertIn("_exit", output)
+        assertEqual(self.gdb.p("status"), expected_result)
+        return output
 
 class GdbSingleHartTest(GdbTest):
     def classSetup(self):
@@ -1091,14 +1592,14 @@ class ExamineTarget(GdbTest):
             elif ((hart.misa & 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF) >> 126) == 3:
                 misa_xlen = 128
             else:
-                raise TestFailed("Couldn't determine XLEN from $misa (0x%x)" %
-                        self.hart.misa)
+                raise TestFailed("Couldn't determine XLEN from $misa "
+                                 f"(0x{self.hart.misa:x})")
 
             if misa_xlen != hart.xlen:
-                raise TestFailed("MISA reported XLEN of %d but we were "\
-                        "expecting XLEN of %d\n" % (misa_xlen, hart.xlen))
+                raise TestFailed(f"MISA reported XLEN of {misa_xlen} but we "
+                        f"were expecting XLEN of {hart.xlen}\n")
 
-            txt += ("%d" % misa_xlen)
+            txt += f"{misa_xlen}"
 
             for i in range(26):
                 if hart.misa & (1<<i):
@@ -1110,41 +1611,41 @@ class TestFailed(Exception):
         Exception.__init__(self)
         self.message = message
         if comment:
-            self.message += ": %s" % comment
+            self.message += f": {comment}"
 
 class TestNotApplicable(Exception):
     def __init__(self, message=""):
         Exception.__init__(self)
         self.message = message
 
-def assertEqual(a, b):
+def assertEqual(a, b, comment=None):
     if a != b:
-        raise TestFailed("%r != %r" % (a, b))
+        raise TestFailed(f"{a!r} != {b!r}", comment)
 
 def assertNotEqual(a, b, comment=None):
     if a == b:
-        raise TestFailed("%r == %r" % (a, b), comment)
+        raise TestFailed(f"{a!r} == {b!r}", comment)
 
 def assertIn(a, b):
     if a not in b:
-        raise TestFailed("%r not in %r" % (a, b))
+        raise TestFailed(f"{a!r} not in {b!r}")
 
 def assertNotIn(a, b, comment=None):
     if a in b:
-        raise TestFailed("%r in %r" % (a, b), comment)
+        raise TestFailed(f"{a!r} in {b!r}", comment)
 
 def assertGreater(a, b):
     if not a > b:
-        raise TestFailed("%r not greater than %r" % (a, b))
+        raise TestFailed(f"{a!r} not greater than {b!r}")
 
 def assertLess(a, b, comment=None):
     if not a < b:
-        raise TestFailed("%r not less than %r" % (a, b), comment)
+        raise TestFailed(f"{a!r} not less than {b!r}", comment)
 
 def assertTrue(a):
     if not a:
-        raise TestFailed("%r is not True" % a)
+        raise TestFailed(f"{a!r} is not True", a)
 
 def assertRegex(text, regexp):
     if not re.search(regexp, text):
-        raise TestFailed("can't find %r in %r" % (regexp, text))
+        raise TestFailed(f"can't find {regexp!r} in {text!r}")

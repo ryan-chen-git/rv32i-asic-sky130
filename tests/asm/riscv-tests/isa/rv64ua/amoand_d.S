@@ -18,12 +18,12 @@ RVTEST_CODE_BEGIN
     li a1, 0xfffffffffffff800; \
     la a3, amo_operand; \
     sd a0, 0(a3); \
-    amoand.d	a4, a1, 0(a3); \
+    amoand.d.aqrl	a4, a1, 0(a3); \
   )
 
   TEST_CASE(3, a5, 0xffffffff80000000, ld a5, 0(a3))
 
-  # try again after a cache miss
+  # Try again clearing all bits except one
   TEST_CASE(4, a4, 0xffffffff80000000, \
     li  a1, 0x0000000080000000; \
     amoand.d a4, a1, 0(a3); \

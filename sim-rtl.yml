@@ -1,4 +1,7 @@
 # Specify Global Variables
+project.cov_hier: "cov_hier.cfg"
+project.cov_hier_meta: prependlocal
+
 simClockPeriod : &SIM_CLK_PERIOD "CLOCK_PERIOD=20.00"
 simOptions: &SIM_OPTIONS
   - "-notice"
@@ -17,6 +20,10 @@ simOptions: &SIM_OPTIONS
   - "+define+DEBUG"
   - "-sverilog"
   - "-lca"
+  - "-cm"
+  - "line+cond+fsm+tgl+branch"
+  - "-cm_hier"
+  - "${project.cov_hier}"
 
 simVerilogSrc: &SIM_VERILOG_SRC
   - "src/Opcode_pkg.sv"  
@@ -46,6 +53,7 @@ sim.inputs:
   input_files: *SIM_VERILOG_SRC
   timescale:   "1ns/1ps"
   options:     *SIM_OPTIONS
+  options_meta: subst
   top_module:  *TB_NAME
   tb_name:     *TB_NAME
   defines: 

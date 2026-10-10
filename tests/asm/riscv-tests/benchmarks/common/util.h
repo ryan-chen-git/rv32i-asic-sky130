@@ -6,6 +6,7 @@
 extern void setStats(int enable);
 
 #include <stdint.h>
+#include <stdatomic.h>
 
 #define static_assert(cond) switch(0) { case 0: case !!(long)(cond): ; }
 
@@ -41,24 +42,42 @@ static int verifyDouble(int n, const volatile double* test, const double* verify
   return 0;
 }
 
-static void __attribute__((noinline)) barrier(int ncores)
+static int verifyFloat(int n, const volatile float* test, const float* verify)
 {
-  static volatile int sense;
-  static volatile int count;
-  static __thread int threadsense;
-
-  __sync_synchronize();
-
-  threadsense = !threadsense;
-  if (__sync_fetch_and_add(&count, 1) == ncores-1)
+  int i;
+  // Unrolled for faster verification
+  for (i = 0; i < n/2*2; i+=2)
   {
-    count = 0;
-    sense = threadsense;
+    float t0 = test[i], t1 = test[i+1];
+    float v0 = verify[i], v1 = verify[i+1];
+    int eq1 = t0 == v0, eq2 = t1 == v1;
+    if (!(eq1 & eq2)) return i+1+eq1;
   }
-  else while(sense != threadsense)
-    ;
+  if (n % 2 != 0 && test[n-1] != verify[n-1])
+    return n;
+  return 0;
+}
 
-  __sync_synchronize();
+typedef struct {
+  volatile int sense;
+  volatile int count;
+} barrier_global_data_t;
+
+typedef struct {
+  int ncores;
+  int threadsense;
+} barrier_local_data_t;
+
+static void __attribute__((noinline)) barrier(barrier_global_data_t* global, barrier_local_data_t* local)
+{
+  int threadsense = !local->threadsense;
+  local->threadsense = threadsense;
+
+  if (atomic_fetch_add_explicit(&global->count, 1, memory_order_acq_rel) == local->ncores - 1) {
+    atomic_store_explicit(&global->count, 0, memory_order_relaxed);
+    atomic_store_explicit(&global->sense, threadsense, memory_order_release);
+  } else while (atomic_load_explicit(&global->sense, memory_order_acquire) != threadsense)
+    ;
 }
 
 static uint64_t lfsr(uint64_t x)

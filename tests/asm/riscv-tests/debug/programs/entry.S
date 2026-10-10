@@ -71,6 +71,9 @@ handle_reset:
   addi  t0, t0, -1
   bnez  t0, 1b
 
+  # Catch trap in case trigger module is not implemented
+  la t2, 2f
+  csrrw t2, mtvec, t2
   # Clear all hardware triggers
   li    t0, ~0
 1:
@@ -79,6 +82,11 @@ handle_reset:
   csrw  CSR_TDATA1, zero
   csrr  t1, CSR_TSELECT
   beq   t0, t1, 1b
+.p2align 2
+2:
+  # Restore mtvec and mstatus
+  csrw mtvec, t2
+  csrwi mstatus, 0
 
 #ifdef MULTICORE
   csrr  t0, CSR_MHARTID
@@ -195,6 +203,18 @@ trap_entry:
   mret
 
 loop_forever:
+  j loop_forever
+
+  .align 2
+precease:
+    // Loop a while so that OpenOCD might have confirmed the resume before the
+    // hart becomes unavailable.
+    li t1, 100000
+1:
+    addi t1, t1, -1
+    bnez t1, 1b
+cease:
+  .word 0x30500073  // cease
   j loop_forever
 
   // Fill the stack with data so we can see if it was overrun.

@@ -47,8 +47,8 @@ _start:
   li  x30,0
   li  x31,0
 
-  # enable FPU and accelerator if present
-  li t0, MSTATUS_FS | MSTATUS_XS
+  # enable FPU, vector, and accelerator if present
+  li t0, MSTATUS_FS | MSTATUS_XS | MSTATUS_VS
   csrs mstatus, t0
 
   # make sure XLEN agrees with compilation choice
@@ -116,7 +116,8 @@ _start:
   la gp, __global_pointer$
 .option pop
 
-  la  tp, _end + 63
+  la  tp, _end
+  addi tp, tp, 63
   and tp, tp, -64
 
   # get core id
@@ -215,11 +216,3 @@ trap_entry:
 
   addi sp, sp, 272
   mret
-
-.section ".tohost","aw",@progbits
-.align 6
-.globl tohost
-tohost: .dword 0
-.align 6
-.globl fromhost
-fromhost: .dword 0

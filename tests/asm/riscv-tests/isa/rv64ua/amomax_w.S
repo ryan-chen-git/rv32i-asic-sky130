@@ -1,7 +1,7 @@
 # See LICENSE for license details.
 
 #*****************************************************************************
-# amomax_d.S
+# amomax_w.S
 #-----------------------------------------------------------------------------
 #
 # Test amomax.w instruction.
@@ -18,18 +18,30 @@ RVTEST_CODE_BEGIN
     li a1, 0xfffffffffffff800; \
     la a3, amo_operand; \
     sw a0, 0(a3); \
-    amomax.w	a4, a1, 0(a3); \
+    amomax.w.aqrl	a4, a1, 0(a3); \
   )
 
   TEST_CASE(3, a5, 0xfffffffffffff800, lw a5, 0(a3))
 
-  TEST_CASE(4, a4, 0, \
+  # Test max(0,1)
+  TEST_CASE(4, a4, 0x0000000000000000, \
     li a1, 1; \
     sw x0, 0(a3); \
     amomax.w	a4, a1, 0(a3); \
   )
 
-  TEST_CASE(5, a5, 1, lw a5, 0(a3))
+  TEST_CASE(5, a5, 0x0000000000000001, lw a5, 0(a3))
+
+  # Test max(1,-1)
+  TEST_CASE(6, a4, 0x0000000000000001, \
+    li a0, 0x0000000000000001; \
+    li a1, 0x0000000080000000; \
+    la a3, amo_operand; \
+    sw a0, 0(a3); \
+    amomax.w.aq	a4, a1, 0(a3); \
+  )
+
+  TEST_CASE(7, a5, 0x0000000000000001, lw a5, 0(a3))
 
   TEST_PASSFAIL
 

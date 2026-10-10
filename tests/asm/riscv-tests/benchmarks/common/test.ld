@@ -18,17 +18,23 @@ ENTRY(_start)
 /* Sections                                                             */
 /*----------------------------------------------------------------------*/
 
+PHDRS
+{
+	text PT_LOAD FLAGS(SHF_ALLOC | SHF_EXECINSTR);
+}
+
 SECTIONS
 {
 
   /* text: test code section */
   . = 0x80000000;
-  .text.init : { *(.text.init) }
+  .text.init : { *(.text.init) } : text
 
   . = ALIGN(0x1000);
   .tohost : { *(.tohost) }
 
-  .text : { *(.text) }
+  . = ALIGN(0x1000);
+  .text : { *(.text) } : text
 
   /* data segment */
   .data : { *(.data) }
