@@ -38,7 +38,7 @@ module ALUdec (
           FNC_SRL_SRA: ALUop = add_rshift_type == FNC2_SRA ? ALU_SRA : ALU_SRL;
           FNC_OR:      ALUop = ALU_OR;
           FNC_AND:     ALUop = ALU_AND;
-          default:      ALUop = ALU_XXX;
+          default:     ALUop = ALU_XXX;
         endcase
       end
       OPC_LUI: ALUop = ALU_COPY_B; // lui needs to pass B across ALU

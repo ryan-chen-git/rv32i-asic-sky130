@@ -33,5 +33,7 @@ module ALU (
             ALU_SRL    : Out = A >> B[4:0];
             ALU_COPY_B : Out = B;
             default    : Out = 0;
+        endcase
+    end
 
 endmodule
