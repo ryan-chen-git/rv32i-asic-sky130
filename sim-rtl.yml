@@ -44,8 +44,8 @@ simVerilogSrc: &SIM_VERILOG_SRC
   - "src/antenna_stub.sv"
   # Add more files here if you need
 
-tb_name: &TB_NAME "ALUTestbench"
-# tb_name: &TB_NAME "ALUTestVectorTestbench"
+# tb_name: &TB_NAME "ALUTestbench"
+tb_name: &TB_NAME "ALUTestVectorTestbench"
 # tb_name: &TB_NAME "rocketTestHarness"
 
 # RTL Simulation Variables
