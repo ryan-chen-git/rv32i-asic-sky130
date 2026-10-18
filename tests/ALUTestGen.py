@@ -69,7 +69,6 @@ functs_itype = \
     "XORI":    ("100", "0", lambda a,b: a^b, lambda a: a, lambda b: sext(b&0x0fff)),
     "ORI":     ("110", "0", lambda a,b: a|b, lambda a: a, lambda b: sext(b&0x0fff)),
     "ANDI":    ("111", "0", lambda a,b: a&b, lambda a: a, lambda b: sext(b&0x0fff)),
-
     "SLLI":    ("001", "0", lambda a,b: a<<b, lambda a: a, lambda b: b&0x1f),
     "SRLI":    ("101", "0", lambda a,b: a>>b, lambda a: a, lambda b: b&0x1f),
     "SRAI":    ("101", "1", lambda a,b: sra(a,b), lambda a: a, lambda b: b&0x1f),
