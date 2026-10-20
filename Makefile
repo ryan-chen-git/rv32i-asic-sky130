@@ -124,7 +124,7 @@ bmark_tests = \
 #--------------------------------------------------------------------
 
 seed = $(shell date +%s)
-exec_simv = $(simv) -q +ntb_random_seed_automatic -no_save
+exec_simv ?= $(simv) -q +ntb_random_seed_automatic
 # Record code coverage for each test under its own name in simv.vdb
 cov_flags = -cm line+cond+fsm+tgl+branch -cm_name $(basename $(notdir $@))
 
