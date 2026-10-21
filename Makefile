@@ -50,26 +50,6 @@ INPUT_PWR_PAR_DB    ?= $(OBJ_DIR)/par-to-power_input.json
 HAMMER_EXEC         ?= $(vlsi_dir)/project-vlsi
 
 #########################################################################################
-# Verdi / FSDB settings
-#########################################################################################
-# vpd2fsdb converts VPD (from $vcdpluson) into FSDB (for Verdi)
-VPD2FSDB ?= /share/instsww/synopsys-new/verdi/T-2022.06-SP2/bin/vpd2fsdb
-SIM_RUNDIR := $(OBJ_DIR)/sim-rundir
-
-# helper: convert newest VPD in sim-rundir to FSDB
-define CONVERT_LATEST_VPD_TO_FSDB
-	@vpd="$$(ls -t $(SIM_RUNDIR)/*.vpd 2>/dev/null | head -n 1)"; \
-	if [ -z "$$vpd" ]; then \
-	  echo "ERROR: No .vpd found in $(SIM_RUNDIR). Your testbench should call \$$vcdpluson; and the sim must run to completion."; \
-	  echo "If this still fails, check sim logs in $(SIM_RUNDIR)."; \
-	  exit 1; \
-	fi; \
-	fsdb="$${vpd%.vpd}.fsdb"; \
-	"$(VPD2FSDB)" "$$vpd" -o "$$fsdb"; \
-	echo "FSDB generated: $$fsdb"
-endef
-
-#########################################################################################
 # RISC-V Tests
 #########################################################################################
 sim_dir          = $(vlsi_dir)/build/sim-rundir
@@ -144,7 +124,7 @@ bmark_tests = \
 #--------------------------------------------------------------------
 
 seed = $(shell date +%s)
-exec_simv = $(simv) -q +ntb_random_seed_automatic
+exec_simv = $(simv) -q +ntb_random_seed_automatic -no_save
 # Record code coverage for each test under its own name in simv.vdb
 cov_flags = -cm line+cond+fsm+tgl+branch -cm_name $(basename $(notdir $@))
 
@@ -159,43 +139,25 @@ $(asm_output_dir)/%.out: $(tests_asm_dir)/%.hex $(simv)
 	mkdir -p $(asm_output_dir)
 	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
 
-$(asm_output_dir)/%.vcd: $(tests_asm_dir)/%.hex  $(simv)
+$(asm_output_dir)/%.fsdb: $(tests_asm_dir)/%.hex  $(simv)
 	mkdir -p $(asm_output_dir)
-	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdfile=$@ +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
-
-$(asm_output_dir)/%.vpd: $(tests_asm_dir)/%.hex  $(simv)
-	mkdir -p $(asm_output_dir)
-	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdplusfile=$@ +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
-	"$(VPD2FSDB)" $@ -o $(patsubst %.vpd,%.fsdb,$@)
-	@echo "FSDB generated: $(patsubst %.vpd,%.fsdb,$@)"
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +fsdbfile=$@ +max-cycles=$(asm_timeout_cycles) +loadmem=$< 2> $(patsubst %.fsdb,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 
 $(bmark_output_dir)/%.out: $(tests_bmark_dir)/%.hex $(simv)
 	mkdir -p $(bmark_output_dir)
 	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
 
-$(bmark_output_dir)/%.vcd: $(tests_bmark_dir)/%.hex  $(simv)
+$(bmark_output_dir)/%.fsdb: $(tests_bmark_dir)/%.hex  $(simv)
 	mkdir -p $(bmark_output_dir)
-	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdfile=$@ +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
-
-$(bmark_output_dir)/%.vpd: $(tests_bmark_dir)/%.hex  $(simv)
-	mkdir -p $(bmark_output_dir)
-	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdplusfile=$@ +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
-	"$(VPD2FSDB)" $@ -o $(patsubst %.vpd,%.fsdb,$@)
-	@echo "FSDB generated: $(patsubst %.vpd,%.fsdb,$@)"
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +fsdbfile=$@ +max-cycles=$(bmark_timeout_cycles) +loadmem=$< 2> $(patsubst %.fsdb,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 
 $(bmark_short_output_dir)/%.out: $(tests_bmark_dir)/%.hex $(simv)
 	mkdir -p $(bmark_short_output_dir)
 	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $@ && [ $$PIPESTATUS -eq 0 ]
 
-$(bmark_short_output_dir)/%.vcd: $(tests_bmark_dir)/%.hex  $(simv)
+$(bmark_short_output_dir)/%.fsdb: $(tests_bmark_dir)/%.hex  $(simv)
 	mkdir -p $(bmark_short_output_dir)
-	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdfile=$@ +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $(patsubst %.vcd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
-
-$(bmark_short_output_dir)/%.vpd: $(tests_bmark_dir)/%.hex  $(simv)
-	mkdir -p $(bmark_short_output_dir)
-	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +vcdplusfile=$@ +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $(patsubst %.vpd,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
-	"$(VPD2FSDB)" $@ -o $(patsubst %.vpd,%.fsdb,$@)
-	@echo "FSDB generated: $(patsubst %.vpd,%.fsdb,$@)"
+	cd $(sim_dir) && $(exec_simv) $(cov_flags)  +verbose +fsdbfile=$@ +max-cycles=$(bmark_short_timeout_cycles) +loadmem=$< 2> $(patsubst %.fsdb,%.out,$@) && [ $$PIPESTATUS -eq 0 ]
 
 
 TEST_ASM=$(test_asm)
