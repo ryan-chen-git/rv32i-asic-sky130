@@ -118,6 +118,13 @@ bmark_tests = \
 	fib       \
 	sum       \
 	replace   \
+	median    \
+	qsort     \
+	rsort     \
+	towers    \
+	vvadd     \
+	memcpy    \
+	multiply  \
 
 #--------------------------------------------------------------------
 # Run
