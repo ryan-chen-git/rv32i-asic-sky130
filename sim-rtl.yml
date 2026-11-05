@@ -43,6 +43,7 @@ simVerilogSrc: &SIM_VERILOG_SRC
   - "src/riscv_test_harness.sv"
   - "src/antenna_stub.sv"
   # Add more files here if you need
+  - "src/storemask.sv"
 
 # tb_name: &TB_NAME "ALUTestbench"
 # tb_name: &TB_NAME "ALUTestVectorTestbench"
