@@ -226,6 +226,7 @@ assert property (@(posedge clk) regs[0] == 32'h0);
   assign rf_rs1 = regs[rs1];
   assign rf_rs2 = regs[rs2];
 
+ // on reset sets all registers to 0, otherwise writes to reg file if rf_we is true and rd is not x0
   always_ff @(posedge clk) begin
     if (reset) begin
       for (int i = 0; i < 32; i++) regs[i] <= 32'd0;
@@ -266,6 +267,7 @@ assert property (@(posedge clk) regs[0] == 32'h0);
   assign br_lt  = ($signed(op1) < $signed(rs2_val));
   assign br_ltu = (op1 < rs2_val);
 
+  
   always_comb begin
     case (funct3)
       FNC_BEQ:  br_taken = br_eq;
