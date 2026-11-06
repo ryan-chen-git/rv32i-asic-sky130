@@ -326,4 +326,35 @@ assert property (@(posedge clk) regs[0] == 32'h0);
     s3_rd      <= rd;
   end
 
+//writeback
+
+
+logic [31:0] ld_data;
+logic [31:0] ld_shifted;
+
+assign ld_shifted=dcache_dout>>{s3_alu_out[1:0], 3'b000};
+
+
+//loadextend
+
+always_comb begin
+  case(s3_ld_type)
+    FNC_LB: ld_data={{24{ld_shifted[7]}}, ld_shifted[7:0]};
+    FNC_LH: ld_data={{16{ld_shifted[15]}}, ld_shifted[15:0]};
+    FNC_LBU: ld_data={24'h0, ld_shifted[7:0]};
+    FNC_LHU: ld_data={16'h0, ld_shifted[15:0]};
+    default: ld_data=dcache_dout;
+
+//writeback mux
+
+assign wb_data = (WB_MEM== s3_wb_sel) ? ld_data : s3_alu_out;
+
+always_ff @(posedge clk) begin
+
+  if (reset)
+      csr <=32'h0;
+    else if (s3_csr_wen)
+      csr<=s3_alu_out;
+end
+
 endmodule
