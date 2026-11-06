@@ -17,9 +17,7 @@ simOptions: &SIM_OPTIONS
   - "+define+no_cache_mem"
   - "+rad"
   - "-quiet"
-  - "+define+DEBUG"
   - "-sverilog"
-  - "-lca"
   - "-cm"
   - "line+cond+fsm+tgl+branch"
   - "-cm_hier"
@@ -42,6 +40,8 @@ simVerilogSrc: &SIM_VERILOG_SRC
   - "src/ALUTestVectorTestbench.sv"
   - "src/riscv_test_harness.sv"
   - "src/antenna_stub.sv"
+  - "src/CacheTestbench.sv"
+  # - "src/CacheCov.sv" # Uncomment for cache functional coverage
   # Add more files here if you need
   - "src/storemask.sv"
 

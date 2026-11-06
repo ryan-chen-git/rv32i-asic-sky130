@@ -14,9 +14,7 @@ simOptions: &SIM_OPTIONS
   - "+sdfverbose"
   - "-negdelay"
   - "+evalorder"
-  - "+define+DEBUG"
   - "-sverilog"
-  - "-lca"
 
 simVerilogSrc: &SIM_VERILOG_SRC
   - "src/Opcode_pkg.sv"

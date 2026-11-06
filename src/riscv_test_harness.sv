@@ -6,16 +6,12 @@ import const_pkg::*;
 
 module rocketTestHarness;
 
-  logic [31:0] seed;
-  initial seed = $get_initial_random_seed();
-
   //-----------------------------------------------
   // Setup clocking and reset
 
   logic clk   = 1'b0;
   logic reset = 1'b1;
   logic r_reset;
-  logic start = 1'b0;
 
   always #(`CLOCK_PERIOD*0.5) clk = ~clk;
 
@@ -87,52 +83,12 @@ module rocketTestHarness;
   //-----------------------------------------------
   // Start the simulation
 
-  logic [31:0]   mem_width      = MEM_DATA_BITS;
   logic [63:0]   max_cycles     = 64'd0;
   logic [63:0]   trace_count    = 64'd0;
   logic [1023:0] loadmem        = 1024'd0;
-  logic [1023:0] vcdplusfile    = 1024'd0;
-  logic [1023:0] vcdfile        = 1024'd0;
-  logic          stats_active   = 1'b0;
-  logic          stats_tracking = 1'b0;
+  logic [1023:0] fsdbfile       = 1024'd0;
   logic          verbose        = 1'b0;
   integer        stderr         = 32'h80000002;
-
-  logic [31:0] clksel = 32'd0;
-
-  // Helper tasks for stat tracking
-  task automatic start_stats;
-    begin
-      if (!reset || !stats_active) begin
-`ifdef DEBUG
-        if (vcdplusfile) begin
-          $vcdpluson(0);
-          $vcdplusmemon(0);
-        end
-        if (vcdfile) begin
-          $dumpon;
-        end
-`endif
-        stats_tracking = 1'b1;
-      end
-    end
-  endtask
-
-  task automatic stop_stats;
-    begin
-`ifdef DEBUG
-      $vcdplusoff;
-      $dumpoff;
-`endif
-      stats_tracking = 1'b0;
-    end
-  endtask
-
-`ifdef DEBUG
-  `define VCDPLUSCLOSE $vcdplusclose; $dumpoff;
-`else
-  `define VCDPLUSCLOSE
-`endif
 
   // Read input arguments and initialize
   initial begin
@@ -148,40 +104,21 @@ module rocketTestHarness;
 `endif
     end
 
-    verbose = $test$plusargs("verbose");
+    verbose = ($test$plusargs("verbose") != 0);
 
-`ifdef DEBUG
-    stats_active = $test$plusargs("stats");
-    if ($value$plusargs("vcdplusfile=%s", vcdplusfile)) begin
-      $vcdplusfile(vcdplusfile);
+    if ($value$plusargs("fsdbfile=%s", fsdbfile)) begin
+      $fsdbDumpfile(fsdbfile);
+      $fsdbDumpvars;
     end
-    if ($value$plusargs("vcdfile=%s", vcdfile)) begin
-      $dumpfile(vcdfile);
-      $dumpvars(0, dut);
-    end
-    if (!stats_active) begin
-      start_stats();
-    end else begin
-      if (vcdfile) begin
-        $dumpoff;
-      end
-    end
-`endif
 
     // Strobe reset
-    #100 reset = 1'b0;
+    repeat (5) @(negedge clk) reset <= 1'b1;
+    reset <= 1'b0;
   end
 
-  logic [255:0] reason = 256'd0;
+  string reason = "";
 
-  always @(posedge clk) begin
-    if (reset == 1'b0) begin
-      #0.1;
-`ifndef GATELEVEL
-      $fwrite(32'h80000002, "C%0d: \n", trace_count);
-`endif
-    end
-
+  always @(negedge clk) begin
     if ((max_cycles > 0) && (trace_count > max_cycles)) begin
       reason = "timeout";
     end
@@ -189,15 +126,13 @@ module rocketTestHarness;
       $sformat(reason, "tohost = %d", exit);
     end
 
-    if (reason != 0) begin
+    if (reason != "") begin
       $fdisplay(stderr, "*** FAILED *** (%0s) after %0d simulation cycles", reason, trace_count);
-      `VCDPLUSCLOSE
       $finish;
     end
 
     if (exit == 32'd1) begin
       $fdisplay(stderr, "*** PASSED *** (%0s) after %0d simulation cycles", reason, trace_count);
-      `VCDPLUSCLOSE
       $finish;
     end
   end
@@ -205,30 +140,14 @@ module rocketTestHarness;
   //-----------------------------------------------
   // Tracing code
 
-  always @(posedge clk) begin
-    if (stats_active) begin
-      if (!stats_tracking) begin
-        start_stats();
-      end
-      if (stats_tracking) begin
-        stop_stats();
-      end
-    end
-  end
-
   always_ff @(posedge clk) begin
     if (verbose && mem_req_valid && mem_req_ready) begin
       $fdisplay(stderr, "MB: rw=%d addr=%x", mem_req_rw, {mem_req_addr, 4'd0});
     end
   end
 
-  always_ff @(posedge clk) begin
+  always @(posedge clk) begin
     trace_count <= trace_count + 64'd1;
-`ifdef GATE_LEVEL
-    if (verbose) begin
-      $fdisplay(stderr, "C: %10d", trace_count - 64'd1);
-    end
-`endif
   end
 
 endmodule

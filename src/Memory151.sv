@@ -77,6 +77,15 @@ module Memory151 (
 
   assign stall = (!i_stall_n) || (!d_stall_n);
 
+  // no main-memory traffic without caches
+  assign mem_req_valid      = 1'b0;
+  assign mem_req_rw         = 1'b0;
+  assign mem_req_addr       = '0;
+  assign mem_req_tag        = '0;
+  assign mem_req_data_valid = 1'b0;
+  assign mem_req_data_bits  = '0;
+  assign mem_req_data_mask  = '0;
+
 `else
   cache icache (
     .clk            (clk),
