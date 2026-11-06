@@ -32,6 +32,7 @@ module ALU (
             ALU_SRA    : Out = $signed(A) >>> B[4:0];
             ALU_SRL    : Out = A >> B[4:0];
             ALU_COPY_B : Out = B;
+            ALU_COPY_A : Out = A;
             default    : Out = 0;
         endcase
     end

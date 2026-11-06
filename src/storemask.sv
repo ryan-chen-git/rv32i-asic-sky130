@@ -1,6 +1,6 @@
 `default_nettype none
 
-import Opcode_pkg::*;
+import opcode_pkg::*;
 
 module StoreMask (
     input logic [2:0] funct3,
@@ -40,4 +40,3 @@ always_comb begin
 end
 
 endmodule
-

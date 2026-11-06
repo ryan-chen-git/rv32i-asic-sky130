@@ -13,6 +13,7 @@ package alu_op_pkg;
     ALU_SRA    = 4'd8,
     ALU_SRL    = 4'd9,
     ALU_COPY_B = 4'd10,
+    ALU_COPY_A = 4'd11,
     ALU_XXX    = 4'd15
   } alu_op_t;
 endpackage : alu_op_pkg
