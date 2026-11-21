@@ -1,0 +1,73 @@
+# Pad sites for chip_top (see src/chip_top.sv for the signal assignment).
+# Staff-provided; regenerate io/chip.io with: python3 io/gen-io-file.py io/pin-map.yaml --output io/chip.io
+# Unlisted pad[] indices (the 8 spare pads, 36..43) fill the remaining sites.
+pins:
+  S2: reset_pad
+  S3: pad[0] # clk
+  W1: pad[1] # rx_data[0]
+  W5: pad[2] # rx_data[1]
+  W6: pad[3] # rx_data[2]
+  W7: pad[4] # rx_data[3]
+  W8: pad[5] # rx_data[4]
+  W9: pad[6] # rx_data[5]
+  W10: pad[7] # rx_data[6]
+  W11: pad[8] # rx_data[7]
+  W14: pad[9] # rx_data[8]
+  W15: pad[10] # rx_data[9]
+  W16: pad[11] # rx_data[10]
+  W17: pad[12] # rx_data[11]
+  W18: pad[13] # rx_data[12]
+  W19: pad[14] # rx_data[13]
+  N1: pad[15] # rx_data[14]
+  N2: pad[16] # rx_data[15]
+  N3: pad[17] # rx_valid
+  N4: pad[18] # tx_ready
+  E20: pad[19] # tx_data[0]
+  E19: pad[20] # tx_data[1]
+  E18: pad[21] # tx_data[2]
+  E17: pad[22] # tx_data[3]
+  E16: pad[23] # tx_data[4]
+  E15: pad[24] # tx_data[5]
+  E14: pad[25] # tx_data[6]
+  E10: pad[26] # tx_data[7]
+  E9: pad[27] # tx_data[8]
+  E8: pad[28] # tx_data[9]
+  E7: pad[29] # tx_data[10]
+  E6: pad[30] # tx_data[11]
+  E5: pad[31] # tx_data[12]
+  E3: pad[32] # tx_data[13]
+  E1: pad[33] # tx_data[14]
+  N9: pad[34] # tx_data[15]
+  N11: pad[35] # tx_valid
+extra_insts:
+  # DO NOT REMOVE; a connect slice must not be placed immeidately to the local right of a *_clamped3_pad. If these aren't here to place the ordinary non connect fillers, then Innovus will drop a connect filler at the location; 
+  # see: https://hammer-vlsi.readthedocs.io/en/latest/Technology/Sky130.html#io-library
+  bottom:
+    - name: IO_FILLER_RESET_TAP
+      offset: 738 # slice immediately next to the resetb
+      cell: sky130_ef_io__com_bus_slice_20um
+    - name: IO_FILLER_MANUAL_S_2
+      offset: 1186
+      cell: sky130_ef_io__com_bus_slice_20um
+    - name: IO_FILLER_MANUAL_S_3
+      offset: 3264 # position this right below the left edge of the por (vss1v8, vdd3v3, vss3v3 connection side). the por should be upside down such that the vss1v8, vdd3v3, vss3v3 ports on the por is closest to the io ring 
+      # TODO(jimfang) paste link to image or add image in docs abt this
+      cell: sky130_ef_io__com_bus_slice_20um
+  left:
+    - name: IO_FILLER_MANUAL_W_1 # W22 R
+      offset: 415
+      cell: sky130_ef_io__com_bus_slice_20um
+    - name: IO_FILLER_MANUAL_W_2 # W13 R
+      offset: 2279
+      cell: sky130_ef_io__com_bus_slice_20um
+    - name: IO_FILLER_MANUAL_W_3 # W2 R
+      offset: 4635
+      cell: sky130_ef_io__com_bus_slice_20um
+  right:
+    - name: IO_FILLER_MANUAL_E_1 # E2 R
+      offset: 4518
+      cell: sky130_ef_io__com_bus_slice_20um
+    - name: IO_FILLER_MANUAL_E_2 # E12 R
+      offset: 2279
+      cell: sky130_ef_io__com_bus_slice_20um
+

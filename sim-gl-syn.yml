@@ -20,10 +20,15 @@ simVerilogSrc: &SIM_VERILOG_SRC
   - "src/Opcode_pkg.sv"
   - "src/ALUop_pkg.sv"
   - "src/const_pkg.sv"
-  - "src/ExtMemModel.sv"
-  - "src/riscv_test_harness.sv"
+  - "src/mem_link_pkg.sv"
+  - "src/mem_link_host.sv"
+  - "src/chip_test_harness.sv"
+  - "src/antenna_stub.sv"
+  - "src/gl_supply_ties.sv"
+  - "/home/ff/eecs151/sp26/sky130_pdk/sky130A/libs.ref/sky130_fd_sc_hvl/verilog/primitives.v"
+  - "/home/ff/eecs151/sp26/sky130_pdk/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io.v"
 
-tb_name: &TB_NAME "rocketTestHarness"
+tb_name: &TB_NAME "chipTestHarness"
 
 # Post-Synthesis Gate-Level Simulation Variables
 sim.inputs:
@@ -35,7 +40,11 @@ sim.inputs:
   options:     *SIM_OPTIONS
   top_module:  *TB_NAME
   tb_name:     *TB_NAME
-  defines: 
+  defines:
     - *SIM_CLK_PERIOD
+    - FUNCTIONAL
+    - USE_POWER_PINS
+    - "UNIT_DELAY=#1"
+    - GATE_LEVEL
   execute_sim: false
 

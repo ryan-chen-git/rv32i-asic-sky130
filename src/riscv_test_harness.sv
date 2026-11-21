@@ -109,6 +109,11 @@ module rocketTestHarness;
     if ($value$plusargs("fsdbfile=%s", fsdbfile)) begin
       $fsdbDumpfile(fsdbfile);
       $fsdbDumpvars;
+`ifdef no_cache_mem
+      $fsdbDumpMDA(0, rocketTestHarness.dut.cpu);
+`else
+      $fsdbDumpMDA(0, rocketTestHarness.dut);
+`endif
     end
 
     // Strobe reset

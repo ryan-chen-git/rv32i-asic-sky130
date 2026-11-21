@@ -14,7 +14,6 @@ simOptions: &SIM_OPTIONS
   - "-kdb"
   - "+vcs+lic+wait"
   - "+vcs+initreg+random"
-  - "+define+no_cache_mem"
   - "+rad"
   - "-quiet"
   - "-sverilog"
@@ -44,10 +43,9 @@ simVerilogSrc: &SIM_VERILOG_SRC
   # - "src/CacheCov.sv" # Uncomment for cache functional coverage
   # Add more files here if you need
 
-tb_name: &TB_NAME "ALUTestbench"
 # tb_name: &TB_NAME "ALUTestVectorTestbench"
 # tb_name: &TB_NAME "CacheTestbench"
-# tb_name: &TB_NAME "rocketTestHarness"
+tb_name: &TB_NAME "rocketTestHarness"
 
 # RTL Simulation Variables
 sim.inputs:

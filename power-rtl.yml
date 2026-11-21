@@ -1,0 +1,18 @@
+vlsi.core.power_tool: "hammer.power.joules"
+power.joules.version: "231"
+power.joules.joules_bin: "/share/instsww/cadence/JSTUDIO231/bin/joules"
+
+power.inputs:
+  level: "rtl"
+
+  # RTL power is measured on the core (the simulation runs rocketTestHarness)
+  top_module: "riscv_top"
+  input_files: "synthesis.inputs.input_files"
+  input_files_meta: crossref
+
+  tb_name: "rocketTestHarness"
+  tb_dut: "dut"
+
+# The core has no clock pad. Keep the period in sync with syn.yml.
+vlsi.inputs.clocks:
+  - {name: "clk", period: "20.0ns", uncertainty: "0.1ns"}

@@ -1,0 +1,116 @@
+# Staff-provided padframe configuration: IO/POR/level-shifter libraries, power spec, and power straps.
+# You should not need to edit this file. Clock and sources are in syn.yml; floorplan is in par.yml.
+synthesis.inputs:
+  input_files:
+  - src/mem_link_pkg.sv
+  - src/mem_link.sv
+  - src/padframe.sv
+  - src/chip_top.sv
+  - io/por-blackbox.v
+  input_files_meta: append
+
+vlsi.inputs.custom_sdc_constraints:
+- set_false_path -from [get_ports reset_pad]
+
+vlsi.inputs.pin_mode: none
+vlsi.inputs.pin.generate_mode: semi_auto
+vlsi.inputs.pin.assignments: []
+vlsi.technology.routing_layers: null
+
+vlsi.inputs.power_spec_mode: manual
+vlsi.inputs.power_spec_type: cpf
+vlsi.inputs.power_spec_contents: io/power.cpf
+vlsi.inputs.power_spec_contents_meta:
+- prependlocal
+- transclude
+
+technology.sky130.misc_tapeout_collateral: build/padframe-reference/pdk
+technology.sky130.misc_tapeout_collateral_meta: prependlocal
+vlsi.technology.extra_libraries:
+- library:
+    gds_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_fd_sc_hvl__lsbufhv2lv_1_m1_access/sky130_fd_sc_hvl__lsbufhv2lv_1.gds
+    lef_file: cache/fd_sc_hvl__lef/sky130_fd_sc_hvl__lsbufhv2lv_1.lef
+    spice_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_fd_sc_hvl__lsbufhv2lv_1_m1_access/sky130_fd_sc_hvl__lsbufhv2lv_1.spice
+    verilog_sim: ${technology.sky130.sky130A}/libs.ref/sky130_fd_sc_hvl/verilog/sky130_fd_sc_hvl.v
+    provides: &id001
+    - lib_type: lvlshift
+      vt: RVT
+    nldm_liberty_file: ${technology.sky130.sky130A}/libs.ref/sky130_fd_sc_hvl/lib/sky130_fd_sc_hvl__ss_100C_1v65_lv1v60.lib
+    corner:
+      nmos: slow
+      pmos: slow
+      temperature: 100 C
+    supplies:
+      VDD: 1.60 V
+      GND: 0 V
+- library:
+    gds_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_fd_sc_hvl__lsbufhv2lv_1_m1_access/sky130_fd_sc_hvl__lsbufhv2lv_1.gds
+    lef_file: cache/fd_sc_hvl__lef/sky130_fd_sc_hvl__lsbufhv2lv_1.lef
+    spice_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_fd_sc_hvl__lsbufhv2lv_1_m1_access/sky130_fd_sc_hvl__lsbufhv2lv_1.spice
+    verilog_sim: ${technology.sky130.sky130A}/libs.ref/sky130_fd_sc_hvl/verilog/sky130_fd_sc_hvl.v
+    provides: *id001
+    nldm_liberty_file: ${technology.sky130.sky130A}/libs.ref/sky130_fd_sc_hvl/lib/sky130_fd_sc_hvl__ff_n40C_5v50_lv1v95_ccsnoise.lib
+    corner:
+      nmos: fast
+      pmos: fast
+      temperature: -40 C
+    supplies:
+      VDD: 1.95 V
+      GND: 0 V
+- library:
+    gds_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_fd_sc_hvl__lsbufhv2lv_1_m1_access/sky130_fd_sc_hvl__lsbufhv2lv_1.gds
+    lef_file: cache/fd_sc_hvl__lef/sky130_fd_sc_hvl__lsbufhv2lv_1.lef
+    spice_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_fd_sc_hvl__lsbufhv2lv_1_m1_access/sky130_fd_sc_hvl__lsbufhv2lv_1.spice
+    verilog_sim: ${technology.sky130.sky130A}/libs.ref/sky130_fd_sc_hvl/verilog/sky130_fd_sc_hvl.v
+    provides: *id001
+    nldm_liberty_file: ${technology.sky130.sky130A}/libs.ref/sky130_fd_sc_hvl/lib/sky130_fd_sc_hvl__tt_025C_3v30_lv1v80.lib
+    corner:
+      nmos: typical
+      pmos: typical
+      temperature: 025 C
+    supplies:
+      VDD: 1.80 V
+      GND: 0 V
+- library:
+    gds_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um.gds
+    lef_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um.lef
+    spice_file: ${technology.sky130.misc_tapeout_collateral}/OPEN-PDKS-Modifications/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um/sky130_ef_io__connect_vcchib_vccd_and_vswitch_vddio_and_vssio_vssa_vssd_slice_20um.spice
+- library:
+    gds_file: ${technology.sky130.misc_tapeout_collateral}/CARAVEL/simple_por/simple_por.gds
+    lef_file: ${technology.sky130.misc_tapeout_collateral}/CARAVEL/simple_por/simple_por.lef
+    spice_file: ${technology.sky130.misc_tapeout_collateral}/CARAVEL/simple_por/simple_por.spice
+    verilog_sim: ${technology.sky130.misc_tapeout_collateral}/CARAVEL/simple_por/simple_por.v
+    provides:
+    - lib_type: por
+      vt: RVT
+vlsi.technology.extra_libraries_meta:
+- append
+- lazydeepsubst
+
+par.blockage_spacing: 2.0
+par.blockage_spacing_top_layer: met3
+par.innovus.use_cco: true
+par.power_straps_mode: generate
+par.generate_power_straps_method: by_tracks
+par.generate_power_straps_options.by_tracks:
+  generate_rail_layer: false
+  strap_layers: [met2, met3, met4, met5]
+  pin_layers: [met5]
+  blockage_spacing_met2: 4.0
+  blockage_spacing_met3: 2.0
+  blockage_spacing_met4: 2.0
+  blockage_spacing_met5: 2.0
+  track_spacing: 1
+  track_start: 16
+  track_start_met5: 1
+  track_width: 2
+  track_width_met2: 2
+  track_width_met3: 2
+  track_width_met4: 2
+  track_width_met5: 2
+  power_utilization_met2: 0.05
+  power_utilization_met3: 0.15
+  power_utilization_met4: 0.25
+  power_utilization_met5: 0.4
+
+technology.sky130.drc_blackbox_srams: true
