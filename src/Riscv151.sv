@@ -124,7 +124,7 @@ module Riscv151 (
   // decoder
   always_comb begin
     // defaults, acts like a nop
-    imm_sel = IMM_I;
+    imm_sel = x;
     op1_sel = OP1_RS1;
     op2_sel = OP2_RS2;
     alu_fun = aludec_op;
