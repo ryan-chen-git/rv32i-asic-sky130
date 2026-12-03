@@ -451,8 +451,10 @@ power-sim-rtl: $(HAMMER_D_MK)
 	$(HAMMER_EXEC) -e $(ENV_YML) -p $(TECH_CONF) -p $(SRAM_CONF) $(call p_args,$(DESIGN_SIM_RTL_CONF)) --obj_dir $(OBJ_DIR) --sim_rundir $(call power_sim_dir,rtl) sim
 power-sim-syn: $(HAMMER_D_MK) $(INPUT_SIM_GL_SYN_DB)
 	$(HAMMER_EXEC) -e $(ENV_YML) -p $(TECH_CONF) $(call p_args,$(DESIGN_SIM_GL_SYN_CONF)) -p $(INPUT_SIM_GL_SYN_DB) --obj_dir $(OBJ_DIR) --sim_rundir $(call power_sim_dir,syn) sim
+POWER_SIM_CLOCK_CONF = $(OBJ_DIR)/power-sim-clock.json
 power-sim-par: $(HAMMER_D_MK) $(INPUT_SIM_GL_PAR_DB)
-	$(HAMMER_EXEC) -e $(ENV_YML) -p $(TECH_CONF) $(call p_args,$(DESIGN_SIM_GL_PAR_CONF)) -p $(INPUT_SIM_GL_PAR_DB) --obj_dir $(OBJ_DIR) --sim_rundir $(call power_sim_dir,par) sim
+	$(if $(power_sim_clock_period),echo '{"project.sim_clock_period": "$(power_sim_clock_period)"}' > $(POWER_SIM_CLOCK_CONF))
+	$(HAMMER_EXEC) -e $(ENV_YML) -p $(TECH_CONF) $(call p_args,$(DESIGN_SIM_GL_PAR_CONF)) -p $(INPUT_SIM_GL_PAR_DB) $(if $(power_sim_clock_period),-p $(POWER_SIM_CLOCK_CONF)) --obj_dir $(OBJ_DIR) --sim_rundir $(call power_sim_dir,par) sim
 
 pt_dir  = $(POWER_TESTS_DIR)/$*
 pt_size = $(call power_size,$(power_test))

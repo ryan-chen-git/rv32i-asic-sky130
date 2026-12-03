@@ -49,8 +49,8 @@ def read_timing(par_dir, module):
     period = re.search(rf"\s-period\s+({NUMBER})(?=\s|$)", clocks[0]) if len(clocks) == 1 else None
     if not period:
         raise ValueError(f"Expected one clock constraint with a period in {sdc}")
-    period = positive(float(period[1]), "Clock period")
-    return 1000 / period, slacks
+    positive(float(period[1]), "Clock period")
+    return period[1], slacks
 
 
 def read_area(checkpoint, module, run_dir, innovus):
@@ -151,8 +151,10 @@ def main():
         if not checkpoint.is_dir():
             checkpoint = par_dir / f"{module}_FINAL"
         make.append(f"POWER_PAR_CHECKPOINT={checkpoint}")
-        frequency, slacks = read_timing(par_dir, module)
-        print(f"Clock: {frequency:.6g} MHz (period {1000 / frequency:g} ns; "
+        period, slacks = read_timing(par_dir, module)
+        frequency = 1000 / float(period)
+        make.append(f"power_sim_clock_period={period}")
+        print(f"Clock: {frequency:.6g} MHz (period {period} ns; "
               f"setup slack {slacks['setup']:g} ns, hold slack {slacks['hold']:g} ns)", flush=True)
         area = read_area(checkpoint, module, run_dir, args.innovus_bin)
         print(f"Post-route area: {area:.6g} um^2", flush=True)

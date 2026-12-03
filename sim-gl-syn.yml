@@ -1,5 +1,6 @@
 # Specify Global Variables
-simClockPeriod : &SIM_CLK_PERIOD "CLOCK_PERIOD=20.00"
+project.sim_clock_period: "20.00"
+simClockPeriod : &SIM_CLK_PERIOD "CLOCK_PERIOD=${project.sim_clock_period}"
 simOptions: &SIM_OPTIONS
   - "-notice"
   - "-line"
@@ -46,5 +47,6 @@ sim.inputs:
     - USE_POWER_PINS
     - "UNIT_DELAY=#1"
     - GATE_LEVEL
+  defines_meta: lazysubst
   execute_sim: false
 
