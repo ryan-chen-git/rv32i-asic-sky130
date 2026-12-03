@@ -60,7 +60,7 @@ module Riscv151 (
   assign icache_addr = pc_next;
   assign icache_re   = 1'b1;   // always read, no stalls in ckpt 2
   // assign ir       = icache_dout; 
-  // part of the next stage, so I commented out, but I left it here for IMEM completeness
+  // part of the next stage, so I commented out, but I left it here for IMEM compleeness
 
   // -------------------- DECODE/EXECUTE STAGE --------------------
   // mux select values (driven by decoder) aka control signals
@@ -124,7 +124,7 @@ module Riscv151 (
   // decoder
   always_comb begin
     // defaults, acts like a nop
-    imm_sel = x;
+    imm_sel = IMM_I;
     op1_sel = OP1_RS1;
     op2_sel = OP2_RS2;
     alu_fun = aludec_op;
