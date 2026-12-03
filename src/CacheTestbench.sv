@@ -151,6 +151,45 @@ module CacheTestbench;
     cpu_read (30'h0000_0100);
 
     // TODO: Add more tests.
+    cpu_read (30'h0000_0500);
+    cpu_read (30'h0000_0100);
+
+    cpu_write (30'h0000_0201, 32'h4380_4302, 4'b1111);
+    cpu_read (30'h0000_0601);
+
+    cpu_write (30'h0000_0201, 32'h4380_4369, 4'b1100);
+    cpu_read (30'h0000_0201);
+    cpu_write (30'h0000_0201, 32'h4380_9202, 4'b0110);
+    cpu_read (30'h0000_0201);
+    cpu_write (30'h0000_0201, 32'h4390_4312, 4'b0001);
+    cpu_read (30'h0000_0201);
+    cpu_write (30'h0000_0201, 32'h4480_4392, 4'b1001);
+    cpu_read (30'h0000_0201);
+
+    cpu_write (30'h0000_0201, 32'h5283_4359, 4'b0011);
+    cpu_read (30'h0000_0201);
+    cpu_write (30'h0000_0201, 32'h4B80_A202, 4'b0010);
+    cpu_read (30'h0000_0201);
+    cpu_write (30'h0000_0201, 32'h1390_4390, 4'b0100);
+    cpu_read (30'h0000_0201);
+    cpu_write (30'h0000_0201, 32'h4310_5322, 4'b1000);
+    cpu_read (30'h0000_0201);
+    
+    for (int k=0; k<64; k++) begin
+      cpu_write(k*16,32'hA000_0000+k,4'b1111);
+    end
+    for (int k=0; k<64; k++) begin
+      cpu_read(k*16);
+    end
+//eviction
+    for (int k=0; k<64; k++) begin
+      cpu_write(k*16+ 'h400,32'hB000_0000+k,4'b1111);
+    end
+    for (int k=0; k<64; k++) begin
+      cpu_read(k*16);
+    end
+
+
 
     if (errors == 0) begin
       $display("PASSED: all cache tests");
