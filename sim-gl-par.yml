@@ -1,5 +1,6 @@
 # Specify Global Variables
-simClockPeriod : &SIM_CLK_PERIOD "CLOCK_PERIOD=20.00"
+project.sim_clock_period: "20.00"
+simClockPeriod : &SIM_CLK_PERIOD "CLOCK_PERIOD=${project.sim_clock_period}"
 simOptions: &SIM_OPTIONS
   - "-notice"
   - "-line"
@@ -20,11 +21,15 @@ simVerilogSrc: &SIM_VERILOG_SRC
   - "src/Opcode_pkg.sv"
   - "src/ALUop_pkg.sv"
   - "src/const_pkg.sv"
-  - "src/ExtMemModel.sv"
-  - "src/riscv_test_harness.sv"
+  - "src/mem_link_pkg.sv"
+  - "src/mem_link_host.sv"
+  - "src/chip_test_harness.sv"
   - "src/antenna_stub.sv"
+  - "src/gl_supply_ties.sv"
+  - "/home/ff/eecs151/sp26/sky130_pdk/sky130A/libs.ref/sky130_fd_sc_hvl/verilog/primitives.v"
+  - "/home/ff/eecs151/sp26/sky130_pdk/sky130A/libs.ref/sky130_fd_io/verilog/sky130_ef_io.v"
 
-tb_name: &TB_NAME "rocketTestHarness"
+tb_name: &TB_NAME "chipTestHarness"
 
 # Post-PAR Gate-Level Simulation Variables
 sim.inputs:
@@ -38,10 +43,15 @@ sim.inputs:
   options:     *SIM_OPTIONS
   top_module:  *TB_NAME
   tb_name:     *TB_NAME
-  defines: 
+  defines:
     - *SIM_CLK_PERIOD
+    - FUNCTIONAL
+    - USE_POWER_PINS
+    - "UNIT_DELAY=#1"
+    - GATE_LEVEL
+  defines_meta: lazysubst
   execute_sim: false
 
 power.inputs:
-  database: "build/par-rundir/riscv_top_FINAL"
+  database: "build/par-rundir/chip_top_FINAL"
   tb_name: *TB_NAME

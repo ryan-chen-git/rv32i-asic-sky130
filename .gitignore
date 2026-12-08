@@ -2,6 +2,7 @@
 hammer-vlsi*.log
 output.json
 build/
+__pycache__/
 
 # ASM/Benchmarks
 *.bin
@@ -10,7 +11,12 @@ build/
 *.elf
 asm_output
 bmark_output
+bmark_short_output
 *testvectors.input
+
+*.fsdb.*
+*.vcd.raw
+power_waveforms/
 
 ### Linux ###
 *~

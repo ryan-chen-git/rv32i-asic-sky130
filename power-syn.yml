@@ -1,0 +1,8 @@
+vlsi.core.power_tool: "hammer.power.joules"
+power.joules.version: "231"
+power.joules.joules_bin: "/share/instsww/cadence/JSTUDIO231/bin/joules"
+
+power.inputs:
+  level: "syn"
+  tb_name: "rocketTestHarness"
+  tb_dut: "dut"

@@ -1,0 +1,17 @@
+vlsi.core.lvs_tool: hammer.lvs.pegasus
+lvs.pegasus.version: "251"
+lvs.pegasus.pegasus_bin: /share/instsww/cadence/PEGASUS-25.13.000/bin/pegasus
+technology.sky130.lvs_deck_sources: []
+technology.sky130.lvs_blackbox_srams: false
+vlsi.technology.manually_override_pdk_collateral: true
+vlsi.technology.override_libraries:
+  - library:
+      path:
+        - /home/ff/eecs151/sp26/sky130_pdk/sky130_release_0.1.0/Sky130_LVS/sky130.lvs.v0.0_1.1.pvl
+        - sky130.lvs.pvl
+vlsi.inputs.supplies.power:
+  - {name: VDD, voltage: "1.8", pins: [VDD]}
+  - {name: VDDA, voltage: "1.8", pins: [VDDA]}
+  - {name: VDDIO, voltage: "3.3", pins: [VDDIO]}
+vlsi.inputs.supplies.ground:
+  - {name: VSS, pins: [VSS]}
