@@ -32,8 +32,6 @@ module cache #(
   input  logic [MEM_DATA_BITS-1:0]     mem_resp_data
 );
 
-  // Implement your cache here, then delete this comment
-
   // a line is MEM_DATA_CYCLES chunks of MEM_DATA_BITS each (4 x 128 = 512 bits = 16 words)
   // memory moves one chunk per cycle, so cycle k of a transfer moves chunk k
   // word address split: | tag 20 | index 6 | chunk 2 | word 2 |
@@ -98,22 +96,54 @@ module cache #(
 
   // the srams ignore everything while rstb is low, so the metadata clear happens after reset in S_INIT
   // ce is tied high so they read or write every cycle
-  // one sram per word slot, sram k holds word k of every chunk
-  for (genvar k = 0; k < WORDS; k++) begin : g_data
-    sram22_256x32m4w8 data_sram (
-      .clk  (clk),
-      .rstb (~reset),
-      .ce   (1'b1),
-      .we   (d_we[k]),
-      .wmask(d_wmask[k]),
-      .addr (d_addr),
-      .din  (d_din[k]),
-      .dout (d_dout[k])
-    );
-  end
+  // one sram per word slot, Cache_Data k holds word k of every chunk
+  // the instance names match the hardmacro paths par.yml already has (chip_top/core/mem/icache/Cache_Data0 etc)
+  sram22_256x32m4w8 Cache_Data0 (
+    .clk  (clk),
+    .rstb (~reset),
+    .ce   (1'b1),
+    .we   (d_we[0]),
+    .wmask(d_wmask[0]),
+    .addr (d_addr),
+    .din  (d_din[0]),
+    .dout (d_dout[0])
+  );
+
+  sram22_256x32m4w8 Cache_Data1 (
+    .clk  (clk),
+    .rstb (~reset),
+    .ce   (1'b1),
+    .we   (d_we[1]),
+    .wmask(d_wmask[1]),
+    .addr (d_addr),
+    .din  (d_din[1]),
+    .dout (d_dout[1])
+  );
+
+  sram22_256x32m4w8 Cache_Data2 (
+    .clk  (clk),
+    .rstb (~reset),
+    .ce   (1'b1),
+    .we   (d_we[2]),
+    .wmask(d_wmask[2]),
+    .addr (d_addr),
+    .din  (d_din[2]),
+    .dout (d_dout[2])
+  );
+
+  sram22_256x32m4w8 Cache_Data3 (
+    .clk  (clk),
+    .rstb (~reset),
+    .ce   (1'b1),
+    .we   (d_we[3]),
+    .wmask(d_wmask[3]),
+    .addr (d_addr),
+    .din  (d_din[3]),
+    .dout (d_dout[3])
+  );
 
   // one entry per line, wmask is all 1s since the whole entry is always written
-  sram22_64x32m4w8 meta_sram (
+  sram22_64x32m4w8 Cache_Tag (
     .clk  (clk),
     .rstb (~reset),
     .ce   (1'b1),
@@ -259,9 +289,11 @@ module cache #(
 
         S_IDLE: if (miss) begin
           // lk_* keeps the missed request since nothing new gets accepted
-          vic_tag <= m_tag;                                       // old tag is needed for the writeback address
-          cycle   <= '0;                                          // start at chunk 0
-          state   <= (m_valid && m_dirty) ? S_WB_RD : S_RF_REQ;  // only write back if the old line is dirty
+          vic_tag <= m_tag;  // old tag is needed for the writeback address
+          cycle   <= '0;     // start at chunk 0
+          // if/else instead of a ? : on the enum
+          if (m_valid && m_dirty) state <= S_WB_RD;   // only write back if the old line is dirty
+          else                    state <= S_RF_REQ;  // clean or empty line, go straight to the refill
         end
 
         S_WB_RD: state <= S_WB_REQ;  // dout has the chunk next cycle
@@ -296,5 +328,7 @@ module cache #(
       endcase
     end
   end
-  
+
 endmodule
+
+`default_nettype wire
