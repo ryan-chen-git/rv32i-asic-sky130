@@ -44,6 +44,7 @@ simVerilogSrc: &SIM_VERILOG_SRC
  # - "src/CacheCov.sv" # Uncomment for cache functional coverage
   # Add more files here if you need
   # - "src/storemask.sv"
+  # - "src/storemask.sv"
 
 # tb_name: &TB_NAME "ALUTestbench"
 # tb_name: &TB_NAME "ALUTestVectorTestbench"
