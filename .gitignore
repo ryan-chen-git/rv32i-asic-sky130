@@ -125,7 +125,4 @@ $RECYCLE.BIN/
 *.lnk
 
 
-.auto-snapshot-v3
-.staff_snapshot_last
-.snapshot-meta
-.auto-snapshot-v2
+verdiLog/

@@ -53,11 +53,13 @@ module Riscv151 (
 
   // PC register
   always_ff @(posedge clk) begin
-    pc <= pc_next;
+    if(!stall||reset) begin
+      pc <= pc_next;
+    end
   end
 
   // Instruction Mem
-  assign icache_addr = pc_next;
+  assign icache_addr = stall?pc : pc_next;
   assign icache_re   = 1'b1;   // always read, no stalls in ckpt 2
   // assign ir       = icache_dout; 
   // part of the next stage, so I commented out, but I left it here for IMEM compleeness
@@ -219,7 +221,7 @@ module Riscv151 (
   always_ff @(posedge clk) begin
     if (reset) begin
       for (int i = 0; i < 32; i++) regs[i] <= 32'd0;
-    end else if (s3_rf_wen && s3_rd != 5'd0) begin
+    end else if (s3_rf_wen && s3_rd != 5'd0 && !stall) begin
       regs[s3_rd] <= wb_data;
     end
   end
@@ -294,12 +296,13 @@ module Riscv151 (
 
   // Data Mem address and read enable
   assign dcache_addr = alu_out;
-  assign dcache_re   = mem_val;
+  assign dcache_re   = mem_val&&!stall;
 
   // Store Align: move the data and the mask to the right byte lanes
   always_comb begin
     dcache_din = rs2_val << {alu_out[1:0], 3'b000};
-    case (st_type)
+    if(stall)dcache_we =4'b0000;
+    else case (st_type)
       ST_B:    dcache_we = 4'b0001 << alu_out[1:0];
       ST_H:    dcache_we = 4'b0011 << alu_out[1:0];
       ST_W:    dcache_we = 4'b1111;
@@ -309,12 +312,14 @@ module Riscv151 (
 
   // D/X -> M/WB registers (ALU OUT and Ctrl)
   always_ff @(posedge clk) begin
-    s3_alu_out <= alu_wb;
-    s3_wb_sel  <= wb_sel;
-    s3_rf_wen  <= rf_wen;
-    s3_csr_wen <= csr_wen;
-    s3_ld_type <= ld_type;
-    s3_rd      <= rd;
+    if(reset||!stall) begin
+      s3_alu_out <= alu_wb;
+      s3_wb_sel  <= wb_sel;
+      s3_rf_wen  <= rf_wen;
+      s3_csr_wen <= csr_wen;
+      s3_ld_type <= ld_type;
+      s3_rd      <= rd;
+    end
   end
 
 //writeback
@@ -352,12 +357,12 @@ end
 //assertions, might need to change depend on names defined in CPU(opcode funct3 wb_data regs)
 
 assert property (@(posedge clk) reset ==1 |=> icache_addr == PC_RESET);
-assert property (@(posedge clk) opcode == OPC_STORE && funct3 == FNC_SB |-> $countones(dcache_we) == 1);
-assert property (@(posedge clk) opcode == OPC_STORE && funct3 == FNC_SH |-> $countones(dcache_we) == 2);
-assert property (@(posedge clk) opcode == OPC_STORE && funct3 == FNC_SW |-> $countones(dcache_we) == 4);
+assert property (@(posedge clk) !stall&&opcode == OPC_STORE && funct3 == FNC_SB |-> $countones(dcache_we) == 1);
+assert property (@(posedge clk) !stall&&opcode == OPC_STORE && funct3 == FNC_SH |-> $countones(dcache_we) == 2);
+assert property (@(posedge clk) !stall&&opcode == OPC_STORE && funct3 == FNC_SW |-> $countones(dcache_we) == 4);
 
 assert property (@(posedge clk) opcode == OPC_LOAD && funct3 == FNC_LB |-> (wb_data[31:8]==24'h0 ||wb_data[31:8]==24'hFFFFFF));
 assert property (@(posedge clk) opcode == OPC_LOAD && funct3 == FNC_LH |-> (wb_data[31:16]==16'h0 ||wb_data[31:16]==16'hFFFF));
-assert property (@(posedge clk) regs[0] == 32'h0);
+assert property (@(posedge clk) disable iff(reset) regs[0] == 32'h0);
 
 endmodule
