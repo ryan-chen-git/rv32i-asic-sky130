@@ -63,3 +63,5 @@ bind cache CacheCov #(
   .mem_req_data_ready(mem_req_data_ready),
   .mem_resp_valid    (mem_resp_valid)
 );
+
+`default_nettype wire

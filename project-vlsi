@@ -24,6 +24,12 @@ def eco_changes(x: HammerTool) -> bool:
     x.append("""
             set_db design_bottom_routing_layer met1
             route_eco -fix_drc
+            # reroute the one net that was 0.1% over the antenna ratio
+            if {[get_db nets link/n_592] ne ""} {
+                delete_routes -net link/n_592
+                route_eco
+            }
+            check_antenna
             """)
     return True
 

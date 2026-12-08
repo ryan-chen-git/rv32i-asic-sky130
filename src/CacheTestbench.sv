@@ -208,3 +208,5 @@ module CacheTestbench;
   end
 
 endmodule
+
+`default_nettype wire

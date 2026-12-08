@@ -40,3 +40,5 @@ always_comb begin
 end
 
 endmodule
+
+`default_nettype wire

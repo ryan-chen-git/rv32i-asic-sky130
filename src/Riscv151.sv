@@ -366,3 +366,5 @@ assert property (@(posedge clk) opcode == OPC_LOAD && funct3 == FNC_LH |-> (wb_d
 assert property (@(posedge clk) disable iff(reset) regs[0] == 32'h0);
 
 endmodule
+
+`default_nettype wire
