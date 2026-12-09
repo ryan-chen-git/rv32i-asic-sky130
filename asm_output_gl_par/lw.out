@@ -1,0 +1,14 @@
+MB: rw=0 addr=00002000
+MB: rw=0 addr=00003000
+MB: rw=0 addr=00002040
+MB: rw=0 addr=00002080
+MB: rw=0 addr=000020c0
+MB: rw=0 addr=00002100
+MB: rw=0 addr=00002140
+MB: rw=0 addr=00002180
+MB: rw=0 addr=000021c0
+MB: rw=0 addr=00002200
+MB: rw=0 addr=00002240
+MB: rw=0 addr=00002280
+MB: rw=0 addr=000022c0
+*** PASSED *** () after 836 simulation cycles

@@ -1,0 +1,29 @@
+{
+  "score": 1.0,
+  "output": "FOM: 13.5376342 (power view ss_100C_1v60.setup_view)",
+  "leaderboard": [
+    {
+      "name": "Frequency (MHz)",
+      "value": 50.0
+    },
+    {
+      "name": "GM Cycles",
+      "value": 117865.03983107598,
+      "order": "asc"
+    },
+    {
+      "name": "Post-Route Area (um^2)",
+      "value": 2133298.428,
+      "order": "asc"
+    },
+    {
+      "name": "GM Power (mW)",
+      "value": 14.423646070535533,
+      "order": "asc"
+    },
+    {
+      "name": "FOM",
+      "value": 13.537634159690365
+    }
+  ]
+}
